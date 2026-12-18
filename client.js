@@ -1,5 +1,5 @@
 window.__ModuleLoader__.load({
-  id: '@local/mst-tira-checkin-usage',
+  id: 'mst-tira-checkin-usage',
   factory(require) {
     var module = { exports: {} };
     var exports = module.exports;
@@ -819,7 +819,7 @@ function apply(ctx) {
   }, "mst-tira-checkin-usage: slots");
 }
 var inject = ["slots", "locale", "layout"];
-var PLUGIN_ID = "@local/mst-tira-checkin-usage";
+var PLUGIN_ID = "mst-tira-checkin-usage";
 var _reactReady = Boolean(useReact);
 
     return module.exports;
