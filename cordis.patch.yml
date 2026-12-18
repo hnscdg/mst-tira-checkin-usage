@@ -1,0 +1,3 @@
+- insert:
+    - id: mst-tira-checkin-usage
+      name: '@local/mst-tira-checkin-usage'

@@ -1,0 +1,23 @@
+# awesome-dsh-plugin 收录条目（提 PR 到 https://github.com/awesome-dsh-plugin/awesome-dsh-plugin）
+#
+# 文件名：data/plugins/hnscdg__mst-tira-checkin-usage.yml
+# 一个 PR 最多 3 条；description.en 必填，zh 建议自己写（维护者也会补）。
+# 描述会被逐句对照代码核对 —— 只写实际做的事，不写「支持所有格式」这类话。
+
+url: https://github.com/hnscdg/mst-tira-checkin-usage
+name: hnscdg/mst-tira-checkin-usage
+
+# 分类取值以 contributing.md 的枚举为准，常用：usage / ui / connect
+category: usage
+
+description:
+  en: DSH sidebar plugin that runs daily check-in, shows credit balances and registers model providers for Trae, WorkBuddy, MiniMax Code, TeleAgent, DuMate, Tabbit, AutoClaw and Zhipu Qingyan. Trae, WorkBuddy and MiniMax Code work out of the box; the other platforms need their endpoints filled in the panel. Check-in only claims benefits already granted to your own account.
+  zh: DSH 侧栏插件：完成每日签到、积分查看，并把各平台注册成可选模型，支持 Trae、WorkBuddy、MiniMax Code、TeleAgent、DuMate、Tabbit、AutoClaw、智谱清言。Trae、WorkBuddy、MiniMax Code 开箱可用，其余平台需要在面板里填入接口地址。签到只领取你自己账号已有的权益。
+
+# npm 包名。发布到 npm 后市场会展示下载量，安装命令变成 dsh plugin --profile web add mst-tira-checkin-usage
+npm: mst-tira-checkin-usage
+
+# 市场卡片图标，约 96px 的位图（png/jpg/jpeg/webp），SVG 会被拒
+icon: https://raw.githubusercontent.com/hnscdg/mst-tira-checkin-usage/main/assets/icon-180.png
+
+# 可选：截图。仓库里放 screenshots.json，1-8 张，路径相对该文件
