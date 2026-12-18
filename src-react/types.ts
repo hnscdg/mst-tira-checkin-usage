@@ -27,8 +27,8 @@ export interface UsageState {
   consumed?: number;
   unavailable?: boolean;
   error?: string;
-  /** 展示单位：credits = 积分，balance = 账户余额（元）。 */
-  unit?: 'credits' | 'balance';
+  /** 展示单位：credits = 积分，balance = 账户余额（元），percent = 剩余额度百分比。 */
+  unit?: 'credits' | 'balance' | 'percent';
   balance?: {
     total?: number;
     cash?: number;

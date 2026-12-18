@@ -223,7 +223,7 @@ function PlatformRowView({
         import_react.default.createElement(
           "span",
           { className: "mst-tirc__amountUnit" },
-          row.usage?.unit === "balance" ? t("balanceLabel") : t("credits")
+          row.usage?.unit === "balance" ? t("balanceLabel") : row.usage?.unit === "percent" ? t("percentLabel") : t("credits")
         )
       )
     ),
@@ -738,6 +738,7 @@ var zh = {
   credits: "\u79EF\u5206",
   quotaLabel: "\u5957\u9910\u989D\u5EA6",
   balanceLabel: "\u8D26\u6237\u4F59\u989D",
+  percentLabel: "\u5269\u4F59\u989D\u5EA6",
   dockCredits: "\u79EF\u5206\u603B\u989D",
   dockFailed: "\u79EF\u5206\u8BFB\u53D6\u5931\u8D25",
   dockLoading: "\u79EF\u5206\u8BFB\u53D6\u4E2D\u2026",
@@ -795,6 +796,7 @@ var en = {
   credits: "Credits",
   quotaLabel: "Plan quota",
   balanceLabel: "Account balance",
+  percentLabel: "Quota left",
   dockCredits: "Total credits",
   dockFailed: "Failed to read credits",
   dockLoading: "Loading credits\u2026",

@@ -202,7 +202,8 @@ export function apply(ctx) {
     now: () => Date.now(),
     read: () => readProgress(dshHome, 'trae'),
     write: (state) => writeProgress(dshHome, 'trae', state),
-    run: async () => registry.checkinAll(),
+    // done 是今天已经领完的平台：交给注册表跳过，不重复请求。
+    run: async (done) => registry.checkinAll(done),
   });
 
   ctx.effect(() => {

@@ -2,6 +2,6 @@ url: https://github.com/hnscdg/mst-tira-checkin-usage
 name: hnscdg/mst-tira-checkin-usage
 category: usage
 description:
-  en: DSH sidebar plugin that runs daily check-in, shows credit balances and registers model providers for Trae, WorkBuddy, MiniMax Code, TeleAgent, DuMate, Tabbit, AutoClaw and Zhipu Qingyan. Trae, WorkBuddy and MiniMax Code work out of the box; Zhipu Qingyan adds daily login credit lookup, balance lookup and chat.
-  zh: DSH 侧栏插件：完成每日签到、积分查看，并把各平台注册成可选模型，支持 Trae、WorkBuddy、MiniMax Code、TeleAgent、DuMate、Tabbit、AutoClaw、智谱清言。Trae、WorkBuddy、MiniMax Code 开箱可用；智谱清言支持每日登录积分到账确认、积分余额查询与直接对话。
+  en: DSH sidebar plugin that runs daily check-in, shows credit balances and registers model providers for Trae, WorkBuddy, MiniMax Code, TeleAgent, DuMate, Tabbit, AutoClaw and Zhipu Qingyan. Trae, WorkBuddy, MiniMax Code, Zhipu Qingyan, TeleAgent and Tabbit work out of the box; TeleAgent adds daily check-in credits and chat via the signed cloud gateway, Tabbit adds daily check-in quota and chat straight from web.tabbit.com, picking up the browser login automatically through Tabbit's own command line tool.
+  zh: DSH 侧栏插件：完成每日签到、积分查看，并把各平台注册成可选模型，支持 Trae、WorkBuddy、MiniMax Code、TeleAgent、DuMate、Tabbit、AutoClaw、智谱清言。Trae、WorkBuddy、MiniMax Code、智谱清言、TeleAgent、Tabbit 开箱可用；TeleAgent 支持每日打卡领积分与签名对话，Tabbit 支持每日签到领额度并直连 web.tabbit.com 对话，登录态由妙用浏览器自带的官方命令行自动获取，不用手工导出 cookie。
 icon: https://raw.githubusercontent.com/hnscdg/mst-tira-checkin-usage/main/assets/icon-180.png

@@ -182,12 +182,15 @@ console.log('[5] 平台目录与默认凭据方式');
   check('MiniMax 模型目录是真实地址', mini.endpoints.models === 'https://api.minimax.chat/v1/models');
 
   const tele = byId('teleagent');
-  check('TeleAgent 有真实地址', /ai\.ctaigw\.cn\/coding\/v1/.test(tele.endpoints.chat));
-  check('TeleAgent 默认浏览器授权', defaultAuthOf(tele) === 'authorize');
+  check('TeleAgent 指向星辰云网关', /agent\.teleai\.com\.cn/.test(tele.endpoints.chat));
+  check('TeleAgent 默认先读本地登录态', defaultAuthOf(tele) === 'local');
+  check('TeleAgent 支持签到', tele.checkin !== null);
 
   const tabbit = byId('tabbit');
-  check('Tabbit 指向本地反代', /localhost:8787/.test(tabbit.endpoints.chat));
-  check('Tabbit 默认浏览器授权', defaultAuthOf(tabbit) === 'authorize');
+  check('Tabbit 直连官网', /web\.tabbit\.com/.test(tabbit.endpoints.chat));
+  check('Tabbit 不再要求本机反代', !/localhost:8787/.test(tabbit.endpoints.chat));
+  check('Tabbit 默认先读本地登录态', defaultAuthOf(tabbit) === 'local');
+  check('Tabbit 支持签到', tabbit.checkin !== null);
 }
 
 console.log('[6] 声明式适配器（假 fetch）');

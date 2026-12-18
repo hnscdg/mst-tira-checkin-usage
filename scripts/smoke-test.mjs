@@ -56,7 +56,7 @@ const afterClaim = foldCheckin(base, [
   { accountId: 'b', status: 'already' },
 ], 5000, { random: () => 0 });
 check('成功与已领都进 done', afterClaim.done.length === 2, afterClaim.done.join(','));
-check('共用设备号时 claim 即封整机', afterClaim.deviceBlocked === true);
+check('领取成功不封设备（别的平台当天还得签）', afterClaim.deviceBlocked === false);
 check('无失败时重置失败计数', afterClaim.failures === 0);
 check('排了下一次重试', afterClaim.retryAt > 5000);
 check('重试步长不超过上限', afterClaim.retryAt - 5000 <= MAX_RETRY_STEP_MS);
@@ -97,9 +97,10 @@ console.log('[5] 循环行为');
   const writes = [];
   const runs = [];
   let enabled = true;
+  let clock = 10_000;
   const engine = createAutoCheckin({
     enabled: () => enabled,
-    now: () => 10_000,
+    now: () => clock,
     random: () => 0,
     read: async () => undefined,
     write: async (state) => writes.push(state),
@@ -112,19 +113,44 @@ console.log('[5] 循环行为');
   // 随机为 0 时不需要错开，第一次 tick 就应该真正跑起来。
   await engine.tick();
   check('首次 tick 会真正执行', runs.length === 1);
-  check('执行后写入进度', writes.length === 1 && writes[0].deviceBlocked === true);
+  check('执行后写入进度', writes.length === 1);
+  // 领取成功不封设备：多平台时，别的平台当天还得签到。
+  check('领取成功不封设备', writes[0].deviceBlocked === false);
+  check('领到的平台记进 done', writes[0].done.includes('a'));
 
+  // 到了重试时间会再跑一轮：done 交给调用方去跳过已完成的平台。
+  clock += 60_000;
   await engine.tick();
-  check('设备已用完时当天不再跑', runs.length === 1);
+  check('下一轮仍会再跑', runs.length === 2);
+  check('done 传给执行方', runs[1].done.includes('a'));
 
   enabled = false;
   await engine.tick();
-  check('关闭后不再跑', runs.length === 1);
+  check('关闭后不再跑', runs.length === 2);
 
   engine.stop();
   enabled = true;
   await engine.tick();
-  check('stop 之后不再跑', runs.length === 1);
+  check('stop 之后不再跑', runs.length === 2);
+
+  // 设备名额用完才是真的当天停手。
+  const blockedWrites = [];
+  const blockedRuns = [];
+  const blocked = createAutoCheckin({
+    enabled: () => true,
+    now: () => 10_000,
+    random: () => 0,
+    read: async () => undefined,
+    write: async (state) => blockedWrites.push(state),
+    run: async () => {
+      blockedRuns.push(1);
+      return [{ accountId: 'a', status: 'device-already' }];
+    },
+  });
+  await blocked.tick();
+  check('设备名额用完会封整机', blockedWrites[0]?.deviceBlocked === true);
+  await blocked.tick();
+  check('设备封了当天不再跑', blockedRuns.length === 1);
 }
 
 console.log('[6] 进度存储');

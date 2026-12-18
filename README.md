@@ -36,17 +36,19 @@ dsh plugin --profile web add mst-tira-checkin-usage
 | WorkBuddy | 需填 | 需填 | 本地客户端 |
 | MiniMax Code | `api.minimax.chat/v1/text/chatcompletion_v2` | `api.minimax.chat/v1/models` | 本地客户端 |
 | 智谱清言 | `chatglm.cn/chatglm/backend-api/assistant/stream`（网页版私有协议） | 插件内置（上游无目录接口） | 本地客户端（读客户端 cookie） |
-| TeleAgent | `ai.ctaigw.cn/coding/v1/chat/completions` | `…/v1/models` | 浏览器授权 |
-| Tabbit | `localhost:8787/v1/chat/completions`（需先跑 Tabbit2API） | `…/v1/models` | 浏览器授权 |
+| TeleAgent | `agent.teleai.com.cn/superCowork/sapi/api/v1/chat/completions`（v1 签名） | 插件内置（上游无目录接口） | 本地客户端 → 浏览器授权 |
+| Tabbit | `web.tabbit.com/api/v3/chat`（房间订阅式对话，HMAC 签名，直连官网） | `…/proxy/v1/model_config/models`（26 个模型） | 本地客户端（官方 CLI 取登录态） → 浏览器授权 |
 | DuMate | 需填（官方是标准 OpenAPI，非 OpenAI 协议） | 需填 | 浏览器授权 |
 | AutoClaw | 需填（本地 Agent 消费模型，不对外提供接口） | 需填 | 浏览器授权 |
 
-Trae / WorkBuddy / 智谱清言 的签到、积分与模型**全部由本插件直接实现**，不依赖其它插件：
+Trae / WorkBuddy / 智谱清言 / TeleAgent / Tabbit 的签到、积分与模型**全部由本插件直接实现**，不依赖其它插件：
 - Trae：从本机客户端 `storage.json` 解密登录态，走 `llm_utils_chat` 私有 SSE 协议；
 - WorkBuddy：从本机客户端登录文件读取凭据（加密时向桌面端取密钥），走 `/v2/chat/completions`；
-- 智谱清言：读清言客户端 cookie 里的登录态，走网页版自己的 `assistant/stream` 私有协议。
+- 智谱清言：读清言客户端 cookie 里的登录态，走网页版自己的 `assistant/stream` 私有协议；
+- TeleAgent：复用本机已保存的星辰登录态，走云网关的 **v1 两轮 HMAC 签名**；
+- Tabbit：用妙用自带的**官方命令行**取浏览器登录态，走它自己的 **HMAC 签名对话协议**（不必再跑本机反代）。
 
-模型注册为 `mst-trae` / `mst-workbuddy` / `mst-qingyan`，在「设置 → 模型」里直接选用。
+模型注册为 `mst-trae` / `mst-workbuddy` / `mst-qingyan` / `mst-teleagent` / `mst-tabbit`，在「设置 → 模型」里直接选用。
 
 ## 智谱清言：签到与积分
 
@@ -142,6 +144,94 @@ AgentMore / 群聊 / 伙伴任务，而且按 token 用量算，上游不按模�
 输入框下方（`conversation.composer.dock` 槽位）常驻显示**积分总额**，后面跟着各平台的分项余额。
 每 5 分钟或窗口重新获得焦点时静默刷新；没有已配置的平台时不显示。
 
+## TeleAgent：模型接入与每日打卡
+
+中国电信星辰超级智能体。它**不提供**给第三方的 OpenAI 兼容入口：推理请求必须带
+云网关的 v1 签名，积分与签到走另一组只认 `X-Token` 的业务接口。插件把两套鉴权
+都实现了，所以模型和积分在同一个面板里。
+
+| 条目 | 凭据 | 能做什么 |
+| --- | --- | --- |
+| TeleAgent | 星辰登录态（`<tenant>:<JWT>`） | 模型对话（轻量/智能/旗舰三档）、每日打卡领 100 积分、积分余额与套餐 |
+
+**登录态怎么来**：两条路，插件都会试。
+
+1. **本地客户端（默认）** —— 本机已经装过星辰客户端、或装过
+   `dsh-connect-teleagent` / `dsh-codearts-auth` 的话，它们的登录态写在
+   `~/.dsh/.credentials.yaml` 里，插件直接复用，**不用重新登录**。
+   插件还会自己生成并持久化一个设备标识（installId）：它是设备身份不是机密，
+   换掉等于换了一台机器，会提高上游风控命中率，所以生成一次就固定下来。
+2. **浏览器授权** —— 点平台行上的「登录」，插件会打开 <https://www.teleai.com.cn/>，
+   并在面板里弹出输入框等你贴令牌。接受三种写法：
+
+   - `token` —— 裸令牌（`<tenant>:<JWT>` 或纯 JWT）
+   - `token|device_id|install_id` —— 三段，用 `|` 分隔（后两段可省）
+   - 整条回调链接，包括 `teleai-cowork://auth?token=…` 这条 deeplink
+
+   ⚠️ 官方客户端用 `teleai-cowork://` 协议取走 token，**地址栏里本来就没有 token**。
+   只有 `code` 的回调地址是死路：插件会明确告诉你下一步（在 Network 面板勾选
+   「保留日志」，找到 `cowork/auth?code=…` 那条请求的 Location 或响应体），
+   而不是笼统地报「没找到 token」。
+
+**模型接入**：`POST https://agent.teleai.com.cn/superCowork/sapi/api/v1/chat/completions`，
+响应是 OpenAI 兼容 SSE。上游**没有**模型目录接口，所以模型表是插件内置的
+（`chat-nano` 轻量 / `chat-lite` 智能 / `chat-pro` 旗舰，三档共享 100K 上下文、16384 输出）。
+
+**每日打卡**：官方口径是「每日打卡另获 100 积分」。插件读每日任务面板判断今天领没领，
+再调幂等的领取接口确认；面板上的「签到」按钮点一下就会领，积分余额同步显示。
+
+## Tabbit（妙用）：模型接入与每日签到
+
+Tabbit 是 Chromium 套壳浏览器，AI 对话跑在它自己的后端上。插件**直连官网**
+（`web.tabbit.com`），不需要再在本机另外跑一个反代服务。
+
+| 条目 | 凭据 | 能做什么 |
+| --- | --- | --- |
+| Tabbit | 妙用浏览器登录 cookie（`token` + `user_id`） | 模型对话（26 个模型）、每日签到领额度、剩余额度查询 |
+
+**登录态怎么来**：两条路。
+
+1. **本地客户端（默认）** —— 装了妙用浏览器、并且登录过 web.tabbit.com 的话，
+   插件用**妙用自带的官方命令行**（`tabbit-cli`）驱动那个已经登录的浏览器，
+   把 HttpOnly 的登录 cookie 取出来 —— **不用手动导出，也不用改浏览器设置**。
+   新版 Chromium 的 cookie 库是「应用绑定加密」的，插件读不了解密，走官方通道才是正路。
+   取到的登录态会缓存在 `~/.dsh/.mst-tira-checkin-tabbit.json`（约 6 小时），
+   失效时自动重取。取不到就自动降级到下面那条路，不算失败。
+2. **浏览器授权** —— 点「登录」，插件打开 <https://web.tabbit.com/>，在面板里弹出
+   输入框等你贴登录态。接受两种写法：
+
+   - 整串 cookie：`token=<JWT>; user_id=<UID>`（在浏览器的开发者工具里，
+     Application → Cookies → `https://web.tabbit.com` 复制即可）
+   - `token|user_id` 两段
+
+**模型接入**：Tabbit 的对话是「建会话 → 订阅房间 → 提交一轮」三段式，
+不是普通的一问一答。插件按上游协议实现：
+
+1. `POST /panel/session` 建一条会话；
+2. `POST /api/v3/chat/rooms/{id}/join` 订阅房间 —— 这是一条 SSE 长连接；
+3. `POST /api/v3/chat/rooms/{id}/runs` 提交这一轮；回答从第 2 步那条连接上下来
+   （正文增量、思考过程、结束事件都已经翻译成 DSH 认识的增量）。
+
+每个请求都要带 HMAC 签名头（签名覆盖请求体字节），插件已按上游协议实现，
+并在签名 key 被换掉（HTTP 499）时自动刷新重试。
+
+多轮对话的处理：每轮对话用一条临时会话，**整段历史作为正文一起发过去**，
+所以上下文一定是对的；本轮结束就删掉这条会话 —— 妙用的侧栏不会被插件塞满垃圾会话。
+宁可多发一点正文，也绝不让两个对话互相串味。
+
+**上下文窗口**：上游的模型目录不公开每个模型的上下文长度，插件按保守下限 **128K** 声明
+（目录里这 26 个模型都至少支持 128K）。DSH 切换模型、做上下文压缩时要用这个数，
+缺了会直接报 "no context capacity"；声明偏小只是让压缩更早发生，不会出错。
+
+**Pro 模型**：Tabbit 有一条「把 Tabbit 设为系统默认浏览器 → 解锁 Pro」的路径，
+上游靠请求头里一个 UUID 的标记位判断。插件**只在本机确实把 Tabbit 设成了默认浏览器时**
+才标这个位（读 Windows 注册表核对），否则如实上报，由上游按自己的规则处理 ——
+伪造这个标记等于冒充 Pro 用户，违反服务条款且有封号风险。
+
+**每日签到**：`POST /api/commerce/activity/v1/sign-in`。插件会先读今天的签到状态与
+当前用量百分比，再带正确的 `request_no` 去领取，领取结果与剩余额度一并显示。
+面板上显示的是**剩余额度百分比**（上游给的是已用百分比，插件做换算）。
+
 ## 每平台可选凭据获取方式
 
 每个平台行上都有一个**登录**按钮：点了之后插件自己当授权流程的界面——
@@ -219,8 +309,9 @@ usage 上报、以及「上游报错时不中断已生成内容，而是以 erro
 
 ## 端点可覆盖
 
-目录里的接口地址只是默认值。未验证的平台（WorkBuddy、TeleAgent、DuMate、
-Tabbit、AutoClaw）在面板「配置」里填三个地址即可启用：
+目录里的接口地址只是默认值。未验证的平台（WorkBuddy、DuMate、AutoClaw）
+在面板「配置」里填三个地址即可启用；已验证的平台（TeleAgent、Tabbit 等）开箱可用，
+但也可以改地址（比如切到国际版站点）：
 
 - **对话地址** —— 填上后模型立刻可选，不需要重启插件
 - **模型目录地址** —— 不填则退回上次缓存

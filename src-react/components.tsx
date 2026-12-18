@@ -164,7 +164,11 @@ export function PlatformRowView({
         React.createElement(
           'span',
           { className: 'mst-tirc__amountUnit' },
-          row.usage?.unit === 'balance' ? t('balanceLabel') : t('credits'),
+          row.usage?.unit === 'balance'
+            ? t('balanceLabel')
+            : row.usage?.unit === 'percent'
+              ? t('percentLabel')
+              : t('credits'),
         ),
       ),
     ),

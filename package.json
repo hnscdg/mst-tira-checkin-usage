@@ -26,8 +26,9 @@
     "dev": "node scripts/build.mjs --watch",
     "prepare": "npm run build",
     "typecheck": "tsc --noEmit",
-    "test": "node scripts/smoke-test.mjs && node scripts/stream-test.mjs && node scripts/adapter-test.mjs && node scripts/chat-stream-test.mjs && node scripts/dsml-test.mjs",
+    "test": "node scripts/smoke-test.mjs && node scripts/stream-test.mjs && node scripts/adapter-test.mjs && node scripts/chat-stream-test.mjs && node scripts/dsml-test.mjs && node scripts/teleagent-tabbit-test.mjs",
     "probe": "node scripts/probe-models.mjs trae",
+    "probe:tabbit": "node scripts/probe-tabbit.mjs",
     "test:all": "npm run typecheck && npm run test && npm run build"
   },
   "exports": {
