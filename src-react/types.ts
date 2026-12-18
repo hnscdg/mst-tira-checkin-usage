@@ -13,12 +13,38 @@ export interface CheckinState {
   error?: string;
 }
 
+export interface UsageWindow {
+  label?: string;
+  remaining?: number;
+  limit?: number;
+  consumed?: number;
+  percentage?: number;
+}
+
 export interface UsageState {
   total?: number;
   limit?: number;
   consumed?: number;
   unavailable?: boolean;
   error?: string;
+  /** 展示单位：credits = 积分，balance = 账户余额（元）。 */
+  unit?: 'credits' | 'balance';
+  balance?: {
+    total?: number;
+    cash?: number;
+    gift?: number;
+    voucher?: number;
+    usedTokens?: number;
+    packagePoints?: number;
+  };
+  quota?: {
+    total?: number;
+    limit?: number;
+    consumed?: number;
+    planName?: string;
+    label?: string;
+    windows?: UsageWindow[];
+  };
 }
 
 export interface Endpoints {
@@ -61,6 +87,25 @@ export interface CheckinRow {
   status: 'claimed' | 'already' | 'device-already' | 'disabled' | 'failed';
   credit?: number;
   message?: string;
+}
+
+export interface AuthNotice {
+  message: string;
+  url?: string;
+}
+
+export interface AuthPrompt {
+  kind: 'text' | 'secret';
+  message: string;
+  placeholder?: string;
+}
+
+/** 一次浏览器授权的状态：面板轮询它来驱动登录交互。 */
+export interface AuthSession {
+  status: 'idle' | 'running' | 'authorized' | 'cancelled' | 'failed';
+  message?: string;
+  notice?: AuthNotice;
+  prompt?: AuthPrompt;
 }
 
 export interface Settings {

@@ -68,7 +68,9 @@ async function request(path, init) {
   }
   if (!response.ok) {
     const message = payload?.error ?? `\u8BF7\u6C42\u5931\u8D25\uFF08${response.status}\uFF09`;
-    throw new Error(message);
+    const error = new Error(message);
+    error.status = response.status;
+    throw error;
   }
   return payload;
 }
@@ -83,6 +85,18 @@ function checkinAll() {
 }
 function clearToken(id) {
   return request(`credential?id=${encodeURIComponent(id)}`, { method: "DELETE" });
+}
+function startAuthorization(id) {
+  return request(`authorize?id=${encodeURIComponent(id)}`, { method: "POST" });
+}
+function fetchAuthorization(id) {
+  return request(`authorize?id=${encodeURIComponent(id)}`);
+}
+function answerAuthorization(id, value) {
+  return request("authorize/answer", { method: "POST", body: JSON.stringify({ id, value }) });
+}
+function cancelAuthorization(id) {
+  return request("authorize/cancel", { method: "POST", body: JSON.stringify({ id }) });
 }
 function fetchSettings() {
   return request("settings");
@@ -120,9 +134,20 @@ function rowResultLabel(status, t) {
   if (status === "disabled") return t("rowDisabled");
   return t("rowFailed");
 }
-function formatCredits(value) {
+function formatNumber(value) {
   if (value === void 0 || !Number.isFinite(value)) return "\u2014";
-  return String(Math.round(value));
+  return Math.round(value).toLocaleString("en-US");
+}
+function quotaNoteOf(quota, t) {
+  if (quota === void 0) return void 0;
+  const remaining = quota.total ?? quota.windows?.[0]?.remaining;
+  if (remaining === void 0) return void 0;
+  const head = quota.limit === void 0 ? `${t("quotaLabel")} ${formatNumber(remaining)}` : `${t("quotaLabel")} ${formatNumber(remaining)} / ${formatNumber(quota.limit)}`;
+  return quota.label === void 0 ? head : `${head}\uFF08${quota.label}\uFF09`;
+}
+function balanceNoteOf(balance, t) {
+  if (balance === void 0 || typeof balance.total !== "number") return void 0;
+  return `${t("balanceLabel")} \xA5${balance.total.toFixed(2)}`;
 }
 function methodLabel(method, t) {
   if (method === "local") return t("methodLocal");
@@ -161,34 +186,105 @@ function PlatformRowView({
   onClearToken,
   onCheckin,
   onAuthMethod,
+  onLogin,
+  onAnswer,
+  onCancelAuth,
+  onOpenUrl,
+  auth,
   lastResult
 }) {
+  const [answer, setAnswer] = import_react.default.useState("");
   const credits = row.usage?.total ?? row.checkin?.credits;
   const checkedIn = row.checkin?.checkedIn === true;
+  const notes = [quotaNoteOf(row.usage?.quota, t), balanceNoteOf(row.usage?.balance, t)].filter(
+    (note) => note !== void 0
+  );
+  const meta = [];
+  if (row.credential.sourceLabel !== void 0) meta.push(`${t("source")}: ${row.credential.sourceLabel}`);
+  if (row.checkinSupported) meta.push(t("checkinSupported"));
+  if (row.modelSupported) meta.push(t("modelSupported"));
   return import_react.default.createElement(
     "div",
     { className: "mst-tirc__row" },
     import_react.default.createElement(
       "div",
-      { className: "mst-tirc__rowmain" },
+      { className: "mst-tirc__rowhead" },
       import_react.default.createElement(
         "div",
         { className: "mst-tirc__name" },
         row.displayName,
         row.verified ? import_react.default.createElement(Tag, { tone: "accent" }, t("verified")) : import_react.default.createElement(Tag, { tone: "warn" }, t("unverified"))
       ),
-      import_react.default.createElement("p", { className: "mst-tirc__desc" }, row.description),
+      // 余额放在名字行右侧：不再单独占一列，行内宽度全部留给内容。
       import_react.default.createElement(
         "div",
-        { className: "mst-tirc__tags" },
-        import_react.default.createElement(Tag, { tone: row.status === "ready" ? "ok" : "warn" }, row.status === "ready" ? t("statusReady") : t("statusUnconfigured")),
-        row.credential.sourceLabel !== void 0 ? import_react.default.createElement(Tag, null, `${t("source")}: ${row.credential.sourceLabel}`) : null,
-        row.checkinSupported ? import_react.default.createElement(Tag, null, t("checkinSupported")) : null,
-        row.modelSupported ? import_react.default.createElement(Tag, { tone: "accent" }, t("modelSupported")) : import_react.default.createElement(Tag, { tone: "warn" }, t("needsEndpoint")),
-        row.checkinSupported ? import_react.default.createElement(Tag, { tone: checkedIn ? "ok" : void 0 }, checkedIn ? t("checkedIn") : t("notCheckedIn")) : null,
-        lastResult !== void 0 ? import_react.default.createElement(Tag, { tone: lastResult.status === "claimed" ? "ok" : "warn" }, rowResultLabel(lastResult.status, t)) : null
-      ),
-      lastResult?.message !== void 0 && lastResult.status !== "claimed" ? import_react.default.createElement("p", { className: "mst-tirc__result mst-tirc__muted" }, lastResult.message) : null,
+        { className: "mst-tirc__amount" },
+        import_react.default.createElement("span", { className: "mst-tirc__amountValue" }, formatNumber(credits)),
+        import_react.default.createElement(
+          "span",
+          { className: "mst-tirc__amountUnit" },
+          row.usage?.unit === "balance" ? t("balanceLabel") : t("credits")
+        )
+      )
+    ),
+    import_react.default.createElement(
+      "p",
+      { className: "mst-tirc__desc" },
+      row.description,
+      meta.length > 0 ? ` \xB7 ${meta.join(" \xB7 ")}` : ""
+    ),
+    import_react.default.createElement(
+      "div",
+      { className: "mst-tirc__tags" },
+      import_react.default.createElement(Tag, { tone: row.status === "ready" ? "ok" : "warn" }, row.status === "ready" ? t("statusReady") : t("statusUnconfigured")),
+      row.checkinSupported ? import_react.default.createElement(Tag, { tone: checkedIn ? "ok" : void 0 }, checkedIn ? t("checkedIn") : t("notCheckedIn")) : null,
+      // 状态徽标已经写了「今日已签」时，结果同样是「already」就不再重复一个。
+      lastResult !== void 0 && !(lastResult.status === "already" && checkedIn) ? import_react.default.createElement(Tag, { tone: lastResult.status === "claimed" ? "ok" : "warn" }, rowResultLabel(lastResult.status, t)) : null,
+      // 平台名旁边已经写了「需填地址」，这里就不再重复一个徽标。
+      !row.modelSupported && row.verified ? import_react.default.createElement(Tag, { tone: "warn" }, t("needsEndpoint")) : null
+    ),
+    // 套餐额度 / 账户余额明细排在徽标下面，弱化成一行小字。
+    notes.length > 0 ? import_react.default.createElement(
+      "div",
+      { className: "mst-tirc__notes" },
+      notes.map((note, index) => import_react.default.createElement("span", { key: index, className: "mst-tirc__note" }, note))
+    ) : null,
+    lastResult?.message !== void 0 && lastResult.status !== "claimed" ? import_react.default.createElement("p", { className: "mst-tirc__result mst-tirc__muted" }, lastResult.message) : null,
+    auth !== void 0 && auth.status !== "idle" ? import_react.default.createElement(
+      "div",
+      { className: "mst-tirc__auth" },
+      auth.notice !== void 0 && auth.notice.message !== "" ? import_react.default.createElement(
+        "p",
+        { className: "mst-tirc__authNotice" },
+        auth.notice.message,
+        auth.notice.url !== void 0 && auth.notice.url !== "" ? import_react.default.createElement(
+          "button",
+          { className: "mst-tirc__linkBtn", onClick: () => onOpenUrl(auth.notice?.url ?? "") },
+          t("authOpenPage")
+        ) : null
+      ) : null,
+      auth.prompt !== void 0 ? import_react.default.createElement(
+        "div",
+        { className: "mst-tirc__authPrompt" },
+        import_react.default.createElement("input", {
+          className: "mst-tirc__input",
+          type: auth.prompt.kind === "secret" ? "password" : "text",
+          value: answer,
+          placeholder: auth.prompt.placeholder ?? t("authPlaceholder"),
+          onChange: (event) => setAnswer(event.target.value)
+        }),
+        import_react.default.createElement(
+          "button",
+          { className: "mst-tirc__btn mst-tirc__btn--primary", onClick: () => onAnswer(answer), disabled: busy },
+          t("authSubmit")
+        ),
+        import_react.default.createElement("button", { className: "mst-tirc__btn", onClick: onCancelAuth }, t("authCancel"))
+      ) : null,
+      auth.status !== "running" && auth.message !== void 0 && auth.message !== "" ? import_react.default.createElement("p", { className: "mst-tirc__authResult" }, auth.message) : null
+    ) : null,
+    import_react.default.createElement(
+      "div",
+      { className: "mst-tirc__controls" },
       import_react.default.createElement(
         "label",
         { className: "mst-tirc__method" },
@@ -206,50 +302,54 @@ function PlatformRowView({
           )
         )
       ),
-      editing ? import_react.default.createElement(
+      // 操作按钮压成底部一行横排小按钮，占位最小；「清除凭据」弱化成文字。
+      !editing ? import_react.default.createElement(
         "div",
-        { className: "mst-tirc__editor" },
-        import_react.default.createElement(Field, {
-          label: t("chatUrl"),
-          value: draft.chat,
-          placeholder: row.defaultEndpoints.chat || "https://\u2026/v1/chat/completions",
-          onChange: (value) => onDraftChange({ chat: value })
-        }),
-        import_react.default.createElement(Field, {
-          label: t("modelsUrl"),
-          value: draft.models,
-          placeholder: row.defaultEndpoints.models || "https://\u2026/v1/models",
-          onChange: (value) => onDraftChange({ models: value })
-        }),
+        { className: "mst-tirc__rowActions" },
+        row.checkinSupported && row.status === "ready" ? import_react.default.createElement(
+          "button",
+          { className: "mst-tirc__btn mst-tirc__btn--sm mst-tirc__btn--primary", onClick: onCheckin, disabled: busy },
+          busy ? t("checking") : t("checkin")
+        ) : null,
         import_react.default.createElement(
-          "div",
-          { className: "mst-tirc__editorActions" },
-          import_react.default.createElement("button", { className: "mst-tirc__btn mst-tirc__btn--primary", onClick: onSave, disabled: busy }, t("save")),
-          import_react.default.createElement("button", { className: "mst-tirc__btn", onClick: onCancelEdit }, t("cancel"))
-        )
+          "button",
+          { className: "mst-tirc__btn mst-tirc__btn--sm", onClick: onLogin, disabled: busy },
+          row.status === "ready" ? t("relogin") : t("login")
+        ),
+        import_react.default.createElement(
+          "button",
+          { className: "mst-tirc__btn mst-tirc__btn--sm", onClick: onStartEdit, disabled: busy },
+          t("configure")
+        ),
+        row.status === "ready" ? import_react.default.createElement(
+          "button",
+          { className: "mst-tirc__btn mst-tirc__btn--sm mst-tirc__btn--ghost", onClick: onClearToken, disabled: busy },
+          t("clear")
+        ) : null
       ) : null
     ),
-    import_react.default.createElement(
+    editing ? import_react.default.createElement(
       "div",
-      { className: "mst-tirc__rowside" },
+      { className: "mst-tirc__editor" },
+      import_react.default.createElement(Field, {
+        label: t("chatUrl"),
+        value: draft.chat,
+        placeholder: row.defaultEndpoints.chat || "https://\u2026/v1/chat/completions",
+        onChange: (value) => onDraftChange({ chat: value })
+      }),
+      import_react.default.createElement(Field, {
+        label: t("modelsUrl"),
+        value: draft.models,
+        placeholder: row.defaultEndpoints.models || "https://\u2026/v1/models",
+        onChange: (value) => onDraftChange({ models: value })
+      }),
       import_react.default.createElement(
         "div",
-        { className: "mst-tirc__metrics" },
-        import_react.default.createElement(
-          "div",
-          null,
-          import_react.default.createElement("div", { className: "mst-tirc__metricValue" }, formatCredits(credits)),
-          import_react.default.createElement("div", { className: "mst-tirc__metricLabel" }, t("credits"))
-        )
-      ),
-      row.checkinSupported && row.status === "ready" && !editing ? import_react.default.createElement(
-        "button",
-        { className: "mst-tirc__btn mst-tirc__btn--primary", onClick: onCheckin, disabled: busy },
-        busy ? t("checking") : t("checkin")
-      ) : null,
-      !editing ? import_react.default.createElement("button", { className: "mst-tirc__btn", onClick: onStartEdit, disabled: busy }, t("configure")) : null,
-      row.status === "ready" && !editing ? import_react.default.createElement("button", { className: "mst-tirc__btn mst-tirc__btn--danger", onClick: onClearToken, disabled: busy }, t("clear")) : null
-    )
+        { className: "mst-tirc__editorActions" },
+        import_react.default.createElement("button", { className: "mst-tirc__btn mst-tirc__btn--primary", onClick: onSave, disabled: busy }, t("save")),
+        import_react.default.createElement("button", { className: "mst-tirc__btn", onClick: onCancelEdit }, t("cancel"))
+      )
+    ) : null
   );
 }
 function draftFrom(row) {
@@ -278,6 +378,8 @@ function CheckinPage({ t }) {
   const [editing, setEditing] = import_react2.default.useState();
   const [draft, setDraft] = import_react2.default.useState(EMPTY_DRAFT);
   const [results, setResults] = import_react2.default.useState({});
+  const [auth, setAuth] = import_react2.default.useState({});
+  const openedUrls = import_react2.default.useRef({});
   const load = import_react2.default.useCallback(async () => {
     setLoading(true);
     setError(void 0);
@@ -386,6 +488,63 @@ function CheckinPage({ t }) {
       setError(cause instanceof Error ? cause.message : String(cause));
     }
   };
+  const login = async (id) => {
+    setBusy(id);
+    setError(void 0);
+    try {
+      const started = await startAuthorization(id);
+      if (started?.started !== true) {
+        setError(started?.message ?? "\u65E0\u6CD5\u5F00\u59CB\u6388\u6743");
+        setAuth((previous) => ({ ...previous, [id]: { status: "failed", message: started?.message ?? "\u65E0\u6CD5\u5F00\u59CB\u6388\u6743" } }));
+        return;
+      }
+      openedUrls.current[id] = false;
+      setAuth((previous) => ({ ...previous, [id]: { status: "running" } }));
+    } catch (cause) {
+      const status = cause?.status;
+      const message = status === 404 ? "\u5BBF\u4E3B\u8FD8\u5728\u8DD1\u65E7\u7248\u63D2\u4EF6\uFF1A\u91CD\u542F DSH \u540E\u518D\u70B9\u4E00\u6B21\uFF08\u4FA7\u680F\u518D\u6309 Ctrl+R \u5237\u65B0\uFF09" : cause instanceof Error ? cause.message : String(cause);
+      setError(message);
+      setAuth((previous) => ({ ...previous, [id]: { status: "failed", message } }));
+    } finally {
+      setBusy(void 0);
+    }
+  };
+  const answer = async (id, value) => {
+    try {
+      await answerAuthorization(id, value);
+      setAuth((previous) => ({ ...previous, [id]: { ...previous[id], prompt: void 0 } }));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    }
+  };
+  const cancelAuth = async (id) => {
+    try {
+      await cancelAuthorization(id);
+      setAuth((previous) => ({ ...previous, [id]: { status: "cancelled", message: "\u5DF2\u53D6\u6D88" } }));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    }
+  };
+  const openUrl = (id, url) => {
+    if (url === "" || openedUrls.current[id] === true) return;
+    openedUrls.current[id] = true;
+    window.open(url, "_blank", "noopener");
+  };
+  import_react2.default.useEffect(() => {
+    const running = Object.keys(auth).filter((key) => auth[key]?.status === "running");
+    if (running.length === 0) return void 0;
+    const timer = window.setInterval(() => {
+      for (const key of running) {
+        void fetchAuthorization(key).then((next) => {
+          setAuth((previous) => ({ ...previous, [key]: next }));
+          if (next.notice?.url !== void 0) openUrl(key, next.notice.url);
+          if (next.status === "authorized") void load();
+        }).catch(() => {
+        });
+      }
+    }, 800);
+    return () => window.clearInterval(timer);
+  }, [auth, load]);
   const platforms = summary?.platforms ?? [];
   return import_react2.default.createElement(
     "div",
@@ -437,7 +596,12 @@ function CheckinPage({ t }) {
           onSave: () => saveRow(row),
           onClearToken: () => removeToken(row.id),
           onCheckin: () => runOne(row.id),
-          onAuthMethod: (method) => setAuthMethod(row.id, method)
+          onAuthMethod: (method) => setAuthMethod(row.id, method),
+          onLogin: () => login(row.id),
+          onAnswer: (value) => answer(row.id, value),
+          onCancelAuth: () => cancelAuth(row.id),
+          onOpenUrl: (url) => openUrl(row.id, url),
+          auth: auth[row.id]
         })
       )
     ),
@@ -572,6 +736,8 @@ var zh = {
   statusUnconfigured: "\u672A\u914D\u7F6E",
   source: "\u6765\u6E90",
   credits: "\u79EF\u5206",
+  quotaLabel: "\u5957\u9910\u989D\u5EA6",
+  balanceLabel: "\u8D26\u6237\u4F59\u989D",
   dockCredits: "\u79EF\u5206\u603B\u989D",
   dockFailed: "\u79EF\u5206\u8BFB\u53D6\u5931\u8D25",
   dockLoading: "\u79EF\u5206\u8BFB\u53D6\u4E2D\u2026",
@@ -587,6 +753,12 @@ var zh = {
   errorTitle: "\u8BFB\u53D6\u5931\u8D25",
   settingsTitle: "\u8BBE\u7F6E",
   noCredentials: "\u672A\u914D\u7F6E\u51ED\u636E",
+  login: "\u767B\u5F55",
+  relogin: "\u91CD\u65B0\u767B\u5F55",
+  authOpenPage: "\u6253\u5F00\u9875\u9762",
+  authSubmit: "\u63D0\u4EA4",
+  authCancel: "\u53D6\u6D88",
+  authPlaceholder: "\u7C98\u8D34\u4EE4\u724C\u6216\u56DE\u8C03\u7801",
   configureHint: "\u4F18\u5148\u8BFB\u53D6\u672C\u5730\u5BA2\u6237\u7AEF\u767B\u5F55\u6001\uFF1B\u6CA1\u6709\u5219\u8D70\u6D4F\u89C8\u5668\u6388\u6743\u3002",
   cleared: "\u51ED\u636E\u5DF2\u6E05\u9664",
   saved: "\u5DF2\u4FDD\u5B58",
@@ -621,6 +793,8 @@ var en = {
   statusUnconfigured: "Not configured",
   source: "Source",
   credits: "Credits",
+  quotaLabel: "Plan quota",
+  balanceLabel: "Account balance",
   dockCredits: "Total credits",
   dockFailed: "Failed to read credits",
   dockLoading: "Loading credits\u2026",
@@ -636,6 +810,12 @@ var en = {
   errorTitle: "Failed to load",
   settingsTitle: "Settings",
   noCredentials: "No credential",
+  login: "Sign in",
+  relogin: "Sign in again",
+  authOpenPage: "Open page",
+  authSubmit: "Submit",
+  authCancel: "Cancel",
+  authPlaceholder: "Paste the token or callback code",
   configureHint: "Local client login first, then browser authorization.",
   cleared: "Credential cleared",
   saved: "Saved",
@@ -692,13 +872,25 @@ var CSS = `
 .mst-tirc__btn--primary { border-color: var(--mst-accent); color: var(--mst-accent); font-weight: 600; }
 .mst-tirc__btn--primary:hover:not(:disabled) { background: color-mix(in srgb, var(--mst-accent) 10%, transparent); }
 .mst-tirc__btn--danger { color: var(--mst-warn); }
+.mst-tirc__btn--sm { padding: 3px 9px; font-size: 11px; border-radius: 5px; }
+.mst-tirc__btn--ghost { border-color: transparent; color: var(--mst-muted); padding-left: 6px; padding-right: 6px; }
+.mst-tirc__btn--ghost:hover:not(:disabled) { color: var(--mst-warn); background: transparent; }
 
-.mst-tirc__list { display: flex; flex-direction: column; border-top: 1px solid var(--mst-line); }
+.mst-tirc__list { display: flex; flex-direction: column; gap: 10px; }
 
-.mst-tirc__row { display: grid; grid-template-columns: 1fr auto; gap: 12px; padding: 14px 0; border-bottom: 1px solid var(--mst-line); }
-.mst-tirc__rowmain { min-width: 0; }
-.mst-tirc__name { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 14px; }
-.mst-tirc__desc { color: var(--mst-muted); margin: 2px 0 8px; }
+/* \u6BCF\u4E2A\u5E73\u53F0\u4E00\u5F20\u5361\u7247\uFF1A\u6B63\u6587\u5168\u5BBD\uFF0C\u64CD\u4F5C\u7EDF\u4E00\u6536\u5728\u5E95\u90E8\u4E00\u884C\u3002 */
+.mst-tirc__row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 13px;
+  border: 1px solid var(--mst-line);
+  border-radius: 10px;
+  background: var(--mst-bg-subtle);
+}
+.mst-tirc__rowhead { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.mst-tirc__name { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-weight: 600; font-size: 14px; min-width: 0; }
+.mst-tirc__desc { color: var(--mst-muted); margin: 0; font-size: 12px; }
 
 .mst-tirc__tags { display: flex; flex-wrap: wrap; gap: 6px; }
 .mst-tirc__tag {
@@ -713,15 +905,32 @@ var CSS = `
 .mst-tirc__tag--warn { color: var(--mst-warn); border-color: color-mix(in srgb, var(--mst-warn) 45%, transparent); }
 .mst-tirc__tag--accent { color: var(--mst-accent); border-color: color-mix(in srgb, var(--mst-accent) 45%, transparent); }
 
-.mst-tirc__rowside { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
-.mst-tirc__metrics { display: flex; gap: 14px; text-align: right; }
-.mst-tirc__metricValue { font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
-.mst-tirc__metricLabel { font-size: 11px; color: var(--mst-muted); }
+.mst-tirc__amount { display: flex; align-items: baseline; gap: 4px; flex: none; }
+.mst-tirc__amountValue { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.mst-tirc__amountUnit { font-size: 11px; color: var(--mst-muted); }
+.mst-tirc__notes { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 11px; color: var(--mst-muted); font-variant-numeric: tabular-nums; }
 
-.mst-tirc__editor { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
+.mst-tirc__auth { display: flex; flex-direction: column; gap: 6px; }
+.mst-tirc__authNotice { font-size: 12px; color: var(--mst-muted); }
+.mst-tirc__authPrompt { display: flex; gap: 6px; align-items: center; }
+.mst-tirc__authResult { font-size: 12px; color: var(--mst-warn); }
+.mst-tirc__linkBtn {
+  border: none;
+  background: none;
+  padding: 0 0 0 6px;
+  color: var(--mst-accent);
+  font-size: 12px;
+  font-family: inherit;
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+.mst-tirc__editor { display: flex; flex-direction: column; gap: 10px; margin-top: 2px; }
 .mst-tirc__field { display: flex; flex-direction: column; gap: 4px; }
 .mst-tirc__fieldLabel { font-size: 11px; color: var(--mst-muted); }
-.mst-tirc__method { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+.mst-tirc__controls { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.mst-tirc__method { display: flex; align-items: center; gap: 6px; }
+.mst-tirc__rowActions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-left: auto; }
 .mst-tirc__select {
   border: 1px solid var(--mst-line);
   background: transparent;

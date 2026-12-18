@@ -1,9 +1,22 @@
 import React from 'react';
 
-import { checkinAll, checkinOne, clearToken, fetchSettings, fetchSummary, saveAuthMethod, saveOverrides, saveSettings } from './api';
+import {
+  answerAuthorization,
+  cancelAuthorization,
+  checkinAll,
+  checkinOne,
+  clearToken,
+  fetchAuthorization,
+  fetchSettings,
+  fetchSummary,
+  saveAuthMethod,
+  saveOverrides,
+  saveSettings,
+  startAuthorization,
+} from './api';
 import { applyDraft, draftFrom, EMPTY_DRAFT, PlatformRowView } from './components';
 import type { Draft } from './components';
-import type { AuthMethod, CheckinRow, PlatformRow, Settings, SummaryResponse } from './types';
+import type { AuthMethod, AuthSession, CheckinRow, PlatformRow, Settings, SummaryResponse } from './types';
 
 type Translate = (key: string) => string;
 
@@ -16,6 +29,9 @@ export default function CheckinPage({ t }: { t: Translate }): React.ReactElement
   const [editing, setEditing] = React.useState<string>();
   const [draft, setDraft] = React.useState<Draft>(EMPTY_DRAFT);
   const [results, setResults] = React.useState<Record<string, CheckinRow>>({});
+  const [auth, setAuth] = React.useState<Record<string, AuthSession>>({});
+  // 已经打开过的授权页面不重复弹：轮询会一直看到同一条通知。
+  const openedUrls = React.useRef<Record<string, boolean>>({});
 
   const load = React.useCallback(async () => {
     setLoading(true);
@@ -134,6 +150,79 @@ export default function CheckinPage({ t }: { t: Translate }): React.ReactElement
     }
   };
 
+  /** 发起浏览器授权：面板自己当界面，登录就发生在面板里。 */
+  const login = async (id: string) => {
+    setBusy(id);
+    setError(undefined);
+    try {
+      const started = await startAuthorization(id);
+      if (started?.started !== true) {
+        setError(started?.message ?? '无法开始授权');
+        setAuth((previous) => ({ ...previous, [id]: { status: 'failed', message: started?.message ?? '无法开始授权' } }));
+        return;
+      }
+      openedUrls.current[id] = false;
+      setAuth((previous) => ({ ...previous, [id]: { status: 'running' } }));
+    } catch (cause) {
+      const status = (cause as { status?: number })?.status;
+      const message =
+        status === 404
+          ? '宿主还在跑旧版插件：重启 DSH 后再点一次（侧栏再按 Ctrl+R 刷新）'
+          : cause instanceof Error
+            ? cause.message
+            : String(cause);
+      setError(message);
+      // 错误也要显示在点的那一行里，不然窄侧栏里根本看不到。
+      setAuth((previous) => ({ ...previous, [id]: { status: 'failed', message } }));
+    } finally {
+      setBusy(undefined);
+    }
+  };
+
+  const answer = async (id: string, value: string) => {
+    try {
+      await answerAuthorization(id, value);
+      setAuth((previous) => ({ ...previous, [id]: { ...previous[id], prompt: undefined } }));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    }
+  };
+
+  const cancelAuth = async (id: string) => {
+    try {
+      await cancelAuthorization(id);
+      setAuth((previous) => ({ ...previous, [id]: { status: 'cancelled', message: '已取消' } }));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    }
+  };
+
+  const openUrl = (id: string, url: string) => {
+    if (url === '' || openedUrls.current[id] === true) return;
+    openedUrls.current[id] = true;
+    window.open(url, '_blank', 'noopener');
+  };
+
+  // 轮询进行中的授权：先拿到「打开页面」，再拿到「粘贴令牌」的提问。
+  React.useEffect(() => {
+    const running = Object.keys(auth).filter((key) => auth[key]?.status === 'running');
+    if (running.length === 0) return undefined;
+    const timer = window.setInterval(() => {
+      for (const key of running) {
+        void fetchAuthorization(key)
+          .then((next) => {
+            setAuth((previous) => ({ ...previous, [key]: next }));
+            if (next.notice?.url !== undefined) openUrl(key, next.notice.url);
+            if (next.status === 'authorized') void load();
+          })
+          .catch(() => {
+            // 轮询失败不打断流程，下一次再试。
+          });
+      }
+    }, 800);
+    return () => window.clearInterval(timer);
+  }, [auth, load]);
+
   const platforms: PlatformRow[] = summary?.platforms ?? [];
 
   return React.createElement(
@@ -189,6 +278,11 @@ export default function CheckinPage({ t }: { t: Translate }): React.ReactElement
           onClearToken: () => removeToken(row.id),
           onCheckin: () => runOne(row.id),
           onAuthMethod: (method: AuthMethod) => setAuthMethod(row.id, method),
+          onLogin: () => login(row.id),
+          onAnswer: (value: string) => answer(row.id, value),
+          onCancelAuth: () => cancelAuth(row.id),
+          onOpenUrl: (url: string) => openUrl(row.id, url),
+          auth: auth[row.id],
         }),
       ),
     ),

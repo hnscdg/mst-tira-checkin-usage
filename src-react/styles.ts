@@ -43,13 +43,25 @@ export const CSS = `
 .mst-tirc__btn--primary { border-color: var(--mst-accent); color: var(--mst-accent); font-weight: 600; }
 .mst-tirc__btn--primary:hover:not(:disabled) { background: color-mix(in srgb, var(--mst-accent) 10%, transparent); }
 .mst-tirc__btn--danger { color: var(--mst-warn); }
+.mst-tirc__btn--sm { padding: 3px 9px; font-size: 11px; border-radius: 5px; }
+.mst-tirc__btn--ghost { border-color: transparent; color: var(--mst-muted); padding-left: 6px; padding-right: 6px; }
+.mst-tirc__btn--ghost:hover:not(:disabled) { color: var(--mst-warn); background: transparent; }
 
-.mst-tirc__list { display: flex; flex-direction: column; border-top: 1px solid var(--mst-line); }
+.mst-tirc__list { display: flex; flex-direction: column; gap: 10px; }
 
-.mst-tirc__row { display: grid; grid-template-columns: 1fr auto; gap: 12px; padding: 14px 0; border-bottom: 1px solid var(--mst-line); }
-.mst-tirc__rowmain { min-width: 0; }
-.mst-tirc__name { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 14px; }
-.mst-tirc__desc { color: var(--mst-muted); margin: 2px 0 8px; }
+/* 每个平台一张卡片：正文全宽，操作统一收在底部一行。 */
+.mst-tirc__row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 13px;
+  border: 1px solid var(--mst-line);
+  border-radius: 10px;
+  background: var(--mst-bg-subtle);
+}
+.mst-tirc__rowhead { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.mst-tirc__name { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-weight: 600; font-size: 14px; min-width: 0; }
+.mst-tirc__desc { color: var(--mst-muted); margin: 0; font-size: 12px; }
 
 .mst-tirc__tags { display: flex; flex-wrap: wrap; gap: 6px; }
 .mst-tirc__tag {
@@ -64,15 +76,32 @@ export const CSS = `
 .mst-tirc__tag--warn { color: var(--mst-warn); border-color: color-mix(in srgb, var(--mst-warn) 45%, transparent); }
 .mst-tirc__tag--accent { color: var(--mst-accent); border-color: color-mix(in srgb, var(--mst-accent) 45%, transparent); }
 
-.mst-tirc__rowside { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
-.mst-tirc__metrics { display: flex; gap: 14px; text-align: right; }
-.mst-tirc__metricValue { font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
-.mst-tirc__metricLabel { font-size: 11px; color: var(--mst-muted); }
+.mst-tirc__amount { display: flex; align-items: baseline; gap: 4px; flex: none; }
+.mst-tirc__amountValue { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.mst-tirc__amountUnit { font-size: 11px; color: var(--mst-muted); }
+.mst-tirc__notes { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 11px; color: var(--mst-muted); font-variant-numeric: tabular-nums; }
 
-.mst-tirc__editor { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
+.mst-tirc__auth { display: flex; flex-direction: column; gap: 6px; }
+.mst-tirc__authNotice { font-size: 12px; color: var(--mst-muted); }
+.mst-tirc__authPrompt { display: flex; gap: 6px; align-items: center; }
+.mst-tirc__authResult { font-size: 12px; color: var(--mst-warn); }
+.mst-tirc__linkBtn {
+  border: none;
+  background: none;
+  padding: 0 0 0 6px;
+  color: var(--mst-accent);
+  font-size: 12px;
+  font-family: inherit;
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+.mst-tirc__editor { display: flex; flex-direction: column; gap: 10px; margin-top: 2px; }
 .mst-tirc__field { display: flex; flex-direction: column; gap: 4px; }
 .mst-tirc__fieldLabel { font-size: 11px; color: var(--mst-muted); }
-.mst-tirc__method { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+.mst-tirc__controls { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.mst-tirc__method { display: flex; align-items: center; gap: 6px; }
+.mst-tirc__rowActions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-left: auto; }
 .mst-tirc__select {
   border: 1px solid var(--mst-line);
   background: transparent;

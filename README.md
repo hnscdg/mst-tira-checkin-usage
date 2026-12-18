@@ -35,24 +35,120 @@ dsh plugin --profile web add mst-tira-checkin-usage
 | Trae | 需填 | 需填 | 本地客户端 |
 | WorkBuddy | 需填 | 需填 | 本地客户端 |
 | MiniMax Code | `api.minimax.chat/v1/text/chatcompletion_v2` | `api.minimax.chat/v1/models` | 本地客户端 |
-| 智谱清言 | `open.bigmodel.cn/api/paas/v4/chat/completions` | `…/v4/models` | 浏览器授权 |
+| 智谱清言 | `chatglm.cn/chatglm/backend-api/assistant/stream`（网页版私有协议） | 插件内置（上游无目录接口） | 本地客户端（读客户端 cookie） |
 | TeleAgent | `ai.ctaigw.cn/coding/v1/chat/completions` | `…/v1/models` | 浏览器授权 |
 | Tabbit | `localhost:8787/v1/chat/completions`（需先跑 Tabbit2API） | `…/v1/models` | 浏览器授权 |
 | DuMate | 需填（官方是标准 OpenAPI，非 OpenAI 协议） | 需填 | 浏览器授权 |
 | AutoClaw | 需填（本地 Agent 消费模型，不对外提供接口） | 需填 | 浏览器授权 |
 
-Trae / WorkBuddy 的签到、积分与模型**全部由本插件直接实现**，不依赖其它插件：
+Trae / WorkBuddy / 智谱清言 的签到、积分与模型**全部由本插件直接实现**，不依赖其它插件：
 - Trae：从本机客户端 `storage.json` 解密登录态，走 `llm_utils_chat` 私有 SSE 协议；
-- WorkBuddy：从本机客户端登录文件读取凭据（加密时向桌面端取密钥），走 `/v2/chat/completions`。
+- WorkBuddy：从本机客户端登录文件读取凭据（加密时向桌面端取密钥），走 `/v2/chat/completions`；
+- 智谱清言：读清言客户端 cookie 里的登录态，走网页版自己的 `assistant/stream` 私有协议。
 
-模型注册为 `mst-trae` / `mst-workbuddy`，在「设置 → 模型」里直接选用。
+模型注册为 `mst-trae` / `mst-workbuddy` / `mst-qingyan`，在「设置 → 模型」里直接选用。
+
+## 智谱清言：签到与积分
+
+插件只保留智谱**清言**（chatglm.cn 网页版）这一条线：读本机客户端登录态，
+用它查每日登录积分是否到账、查积分余额，并直接当模型用。
+
+| 条目 | 凭据 | 能做什么 |
+| --- | --- | --- |
+| 智谱清言 | chatglm.cn 网页版登录态 | 每日登录积分到账确认、积分余额、直接对话 |
+
+**清言的令牌怎么拿**：两条路，插件都会试。
+
+1. **本地客户端（默认）** —— 装了清言桌面客户端的话，插件直接读它的 cookie 库
+   （`%APPDATA%\chatglm\Network\Cookies`）。这两个 cookie 在客户端里是**明文**存的，
+   所以读一次就能同时拿到 access_token 与 refresh_token，不用碰浏览器。
+   客户端运行时会独占那个文件，读不到就自动降级到下一条路，不算失败。
+2. **浏览器授权** —— 点平台行上的「登录」按钮，插件会打开 <https://chatglm.cn/>，
+   并在面板里弹出一个输入框等着你贴令牌。取值方法（在那个页面的开发者工具里）：
+
+   - `chatglm_token` cookie —— 访问令牌（约 24 小时）
+   - `chatglm_refresh_token` cookie —— 刷新令牌（约 50 天，可选；填了才能自动续期）
+   - `localStorage['chatglm-deid']` —— 设备号（可选；不填则从令牌的 JWT 里解析）
+
+   把它们用 `|` 拼起来，贴进面板弹出的输入框：
+
+   ```
+   access_token|refresh_token|device_id
+   ```
+
+   三段都可以省。**只粘 refresh_token 也行**：插件发现令牌不可用时会拿它去换
+   access_token 并回写，约 50 天不用再粘。只粘 access_token 也能用，
+   只是约 24 小时后要重新粘一次。
+
+### 直接拿清言当模型用
+
+清言不提供官方 API Key，但**网页版自己有对话接口**，插件直接把它接成了 DSH 的模型 provider：
+
+| 项 | 说明 |
+| --- | --- |
+| 端点 | `POST https://chatglm.cn/chatglm/backend-api/assistant/stream`（SSE） |
+| 鉴权 | 复用签到那套登录态：`Authorization: Bearer <access_token>` + `X-Sign` / `X-Timestamp` / `X-Nonce` / `X-Device-Id` |
+| 模型 | `GLM-4.7`、`智谱清言 MoE (moe_54)`、`清言全能助手` |
+| 怎么用 | 设置 → 模型 → 添加 provider「智谱清言 (签到与用量)」→ 选模型 |
+
+上游**没有公开的模型目录接口**，所以这张表是插件内置的（每个条目都实测过：能发消息、
+能拿到回复、模型名与表里一致）。清言改版要换智能体 id 时，改
+`lib/adapters/qingyan-chat.mjs` 里的 `QINGYAN_MODELS` 即可。
+
+协议是清言自己定义的，不是 OpenAI 兼容，插件里做了这几件事（都有实测记录）：
+
+- **多轮上下文**：清言一次只收一条 user 消息，历史要自己拼。插件把整段历史合成一条，
+  角色用 `<|system|>` / `<|user|>` / `<|assistant|>` 标记（与社区实现一致）。
+- **流式分片**：每个 SSE 事件只带**这次变化的部分**，用 `part.logic_id` 区分；
+  正文是增量分片，而 `part.status` 变成 `finish` 时该段会再给一次**全文快照**。
+  插件按「分片直接拼、快照只补后缀」处理，不会把正文重发一遍。
+- **思考过程**：`think` 类型的内容单独进 reasoning 块，不混进正文。
+- **工具调用**：清言**没有原生 Function Calling**。声明了工具时，插件把工具说明写进 system 段，
+  要求模型输出 `{"tool_calls":[...]}`，收到后再还原成结构化调用——**只有本次请求里声明过的
+  工具名才会被还原**，其余一律当普通正文。
+- **会话清理**：清言每轮对话都会在「最近对话」里留一条记录，插件在每轮结束后删掉自己刚建的那条。
+
+已知限制（都实测过）：**图片与文件不会上传**（清言要单独调文件上传接口），
+多模态消息只保留文字；工具调用靠提示词约定，模型不听话时会退化成普通回答。
+
+上游的每日登录积分是**服务器每天 00:00 自动发放**的（积分流水里是一条「登录赠送」，+200）。
+上游没有「今日是否已领」的只读接口，只有那个幂等的领取接口：领过了再调会返回 `status=10001`，
+插件显示「今日已签」而不是报失败。
+
+面板里的「今日已签」按**积分流水**判定（`GET /chatglm/member-api/member/score_record`，只读）：
+流水里有今天的「登录赠送」就是已经到账。这条判定不依赖插件进程内的记忆，
+**重启 DSH 之后依然正确**；面板上的「签到」按钮仍会调一次幂等的领取接口做确认。
+
+### 模型名后面的积分消耗
+
+Trae 的模型在 DSH 里带「· x0.78」这样的倍率，那是上游给的
+`consumption_rate.rate`（每 token 消耗积分的倍率）。**清言上游没有这个字段** ——
+前端主 bundle、96 个懒加载分块、各种模型目录接口都翻过，没有定价数据，
+积分流水里也只有总额没有单价。
+
+所以插件改成**实测**：模型列表刷新时若缓存已过期（默认一天），
+就给每个模型发一条固定探针消息（`用一句话介绍你自己。`），
+比对前后的积分余额，差值就是这条消息的消耗；结果缓存在
+`%USERPROFILE%\.dsh\.mst-tira-checkin-qingyan-rates.json`，
+模型名后面跟着 `· 不扣积分` 或 `· 约 0.35 积分/条`。
+
+实测结论（2026-12-18）：清言的**普通对话不扣积分** —— 三个模型各发一条，
+余额 12482.28 纹丝不动，积分流水里连记录都没有。真正扣积分的是
+AgentMore / 群聊 / 伙伴任务，而且按 token 用量算，上游不按模型定价，
+所以这里能给的只是「普通对话的实测消耗」，**不是上游官方倍率**。
+
+实测会在你的清言账号里建一条短会话（用完即删），目前实测本身不扣积分。
 
 输入框下方（`conversation.composer.dock` 槽位）常驻显示**积分总额**，后面跟着各平台的分项余额。
 每 5 分钟或窗口重新获得焦点时静默刷新；没有已配置的平台时不显示。
 
 ## 每平台可选凭据获取方式
 
-每个平台有一行「凭据获取方式」下拉框，选项按平台实际可用性显示：
+每个平台行上都有一个**登录**按钮：点了之后插件自己当授权流程的界面——
+自动打开要登录的页面，并弹出一个输入框让你把令牌贴回去。
+不需要再去宿主的设置里找授权入口。
+
+每个平台还有一行「凭据获取方式」下拉框，选项按平台实际可用性显示：
 
 - **本地客户端**（有本机客户端的平台才有）— 默认，读已保存的登录态
 - **浏览器授权** — 走 DSH `ctx.authorization`
@@ -61,6 +157,19 @@ Trae / WorkBuddy 的签到、积分与模型**全部由本插件直接实现**�
 本地 → 授权 的顺序降级，不会因为一次失败就让平台不可用。
 切换后立即生效，存在 DSH 设置里，不用重启插件。
 
+### 宿主没有授权服务时，面板自己接管
+
+宿主提供 `ctx.authorization` 时，登录走宿主的流程；
+拿不到这个服务时（部分 DSH 版本没有提供），插件**不会**把登录按钮变成死按钮，
+而是由面板自己跑同一条流程：打开要登录的页面 → 弹出输入框 → 提交后写进
+`ctx.credentials`。两条路的交互形状完全一样，面板不用区分；
+凭据的存放位置也没变（始终是宿主的凭据库，不是插件自己的文件）。
+
+宿主服务是**用到时再取**的：cordis 的 `ctx.get()` 只返回已经 ACTIVE 的服务，
+插件启动那一刻取容易拿到 `undefined` 并且再也不会更新——这正是
+「登录按钮点了没反应」的根因。现在改成用到时现取，
+并在服务就绪后（`ctx.inject`）补注册授权流程。
+
 ## 凭据：两级回退
 
 始终按这个顺序尝试，前一级失败**静默降级**到下一级：
@@ -68,6 +177,21 @@ Trae / WorkBuddy 的签到、积分与模型**全部由本插件直接实现**�
 1. **本地客户端配置** —— 读 Trae / WorkBuddy / MiniMax 桌面端已保存的登录态。
    本机实测这些客户端把 token 加密存储，所以这一级是尽力而为。
 2. **浏览器授权** —— 走 DSH 的 `ctx.authorization`，由它开授权页、收结果。
+
+### 凭据记录的格式（踩过的坑）
+
+凭据写在宿主的 `~/.dsh/.credentials.yaml` 里，key 必须是 **`<scope>/<id>`** 两段
+（`mst-tira-checkin/qingyan`），每段匹配 `^[a-z][a-z0-9-]*$`。
+
+这不是风格问题：DSH 的凭据库在启动时按这个语法解析每一条记录，**读到不认识的 key 就整份文件拒绝加载**，
+凭据服务起不来，桌面端在 welcome 阶段读凭据失败 —— 表现是 **DSH 每次启动都崩**，而且崩在插件之外，很难查到头上。
+
+插件启动时会自动把早先写坏的记录原地改名（只改 key 那一行，凭据内容不动），改完**重启一次** DSH 就恢复；
+桌面端已经起不来时也可以手工跑：
+
+```bash
+node scripts/repair-credentials.mjs        # 默认修 ~/.dsh/.credentials.yaml
+```
 
 **凭据从不写入插件自己的文件**：`ctx.credentials` 负责存储，
 `ctx.authorization` 负责获取。签名进度的 JSON 只存日期、账号 id 和重试状态。
@@ -115,12 +239,15 @@ lib/dsml-recovery.mjs      DSML 工具调用块的识别与恢复
 lib/adapters/base-chat.mjs      LlmAdapter 基类
 lib/adapters/declarative.mjs    声明式适配器（签到 + 用量 + 模型）
 lib/adapters/trae-chat.mjs      Trae 私有 SSE 协议适配
+lib/adapters/qingyan-chat.mjs    清言 assistant/stream 私有协议适配
 lib/adapters/workbuddy-chat.mjs WorkBuddy /v2/chat/completions 适配
 lib/adapters/workbuddy-channel.mjs WorkBuddy 渠道类适配
 lib/credentials/keys.mjs        凭据记录读写（grant / api-key）
 lib/credentials/chain.mjs       三级回退 + 授权流程注册
 lib/platforms/catalog.mjs       平台目录（数据 + 解析函数）
 lib/platforms/workbuddy.mjs     WorkBuddy 登录态与签到动作
+lib/platforms/qingyan.mjs       清言网页版：签名、签到、积分流水、令牌续期
+lib/qingyan-rates.mjs        清言模型积分消耗：实测与缓存
 lib/registry.mjs          注册表：装配、汇总、签到、模型注册
 src-react/                侧栏界面
 scripts/                  构建与测试
@@ -131,8 +258,11 @@ scripts/                  构建与测试
 ```bash
 npm run build      # 构建 client.js
 npm run typecheck  # tsc --noEmit
-npm test           # 167 项离线断言（smoke 31 / stream 38 / adapter 55 / chat-stream 18 / dsml 25）
+npm test           # 316 项离线断言（smoke 31 / stream 38 / adapter 204 / chat-stream 18 / dsml 25）
 npm run probe      # 用本机真实登录态拉一次 Trae 目录，按 DSH 的校验规则逐条检查
+node scripts/probe-qingyan.mjs           # 用真实登录态抓一遍清言的 SSE 事件形状
+node scripts/probe-qingyan-provider.mjs  # 用真实清言跑一遍 provider（目录/多轮/工具调用）
+node scripts/probe-qingyan-checkin.mjs   # 用真实登录态跑一遍清言签到（状态 → 领取 → 积分差）
 ```
 
 测试全部离线：用假 fetch 喂真实 SSE 字节流，不需要任何平台凭据。

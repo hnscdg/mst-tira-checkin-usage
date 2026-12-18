@@ -7,16 +7,42 @@
  * 3. 两级回退的顺序是否真的是 本地 → 授权
  */
 
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import http from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { createHash } from 'node:crypto';
+
+import { buildRegistry } from '../lib/registry.mjs';
+import { createAuthorizationBridge } from '../lib/credentials/authorize.mjs';
 import { createCredentialChain } from '../lib/credentials/chain.mjs';
-import { readCredential, writeGrantToken } from '../lib/credentials/keys.mjs';
+import { credentialKeyOf, readCredential, writeGrantToken } from '../lib/credentials/keys.mjs';
+import { migrateCredentialKeyText, migrateLegacyCredentialKeys } from '../lib/credentials/migrate.mjs';
 import { createDeclarativeAdapter, deriveDeviceId } from '../lib/adapters/declarative.mjs';
 import { BaseChatAdapter } from '../lib/adapters/base-chat.mjs';
+import {
+  buildQingyanRequestBody,
+  createQingyanChatProvider,
+  extractJsonObject,
+  measureQingyanCredit,
+  parseQingyanToolCalls,
+  QINGYAN_MODELS,
+} from '../lib/adapters/qingyan-chat.mjs';
+import { creditLabel, ratesAreStale, ratesDay, readRates, writeRates, RATES_FILE } from '../lib/qingyan-rates.mjs';
 import { authMethodsOf, defaultAuthOf, extractTokenFromText, extractTraeLocalToken, parseOpenAiModels, parseTraeUsage, PLATFORMS } from '../lib/platforms/catalog.mjs';
 import { parseWorkBuddyCheckinStatus, parseWorkBuddyUsage, workBuddyUsageBody } from '../lib/platforms/workbuddy.mjs';
+import {
+  decodeJwtClaims,
+  extractQingyanLocalCredential,
+  mangledTimestamp,
+  parseQingyanBalance,
+  parseQingyanClaim,
+  parseQingyanGrant,
+  parseQingyanLoginRecord,
+  parseQingyanStatus,
+  qingyanHeaders,
+} from '../lib/platforms/qingyan.mjs';
 
 let passed = 0;
 let failed = 0;
@@ -159,9 +185,6 @@ console.log('[5] 平台目录与默认凭据方式');
   check('TeleAgent 有真实地址', /ai\.ctaigw\.cn\/coding\/v1/.test(tele.endpoints.chat));
   check('TeleAgent 默认浏览器授权', defaultAuthOf(tele) === 'authorize');
 
-  const zhipu = byId('zhipu');
-  check('智谱有真实地址', /open\.bigmodel\.cn\/api\/paas\/v4/.test(zhipu.endpoints.chat));
-
   const tabbit = byId('tabbit');
   check('Tabbit 指向本地反代', /localhost:8787/.test(tabbit.endpoints.chat));
   check('Tabbit 默认浏览器授权', defaultAuthOf(tabbit) === 'authorize');
@@ -257,8 +280,8 @@ console.log('[7] 上游失败降级');
   globalThis.fetch = async () => new Response('boom', { status: 401, headers: { 'content-type': 'text/plain' } });
   try {
     const spec = {
-      id: 'zhipu',
-      displayName: '智谱清言',
+      id: 'demo',
+      displayName: '演示平台',
       verified: true,
       localPaths: [],
       authHeaders: () => ({}),
@@ -320,6 +343,768 @@ console.log('[7] 上游失败降级');
   check('"-" name 退回 id', models[1].name === 'custom_model_dash', models[1].name);
   check('每条 name 都非空', models.every((m) => typeof m.name === 'string' && m.name.length > 0));
   check('正常行保留倍率后缀', models[2].name === '正常模型 · x0.20', models[2].name);
+}
+
+console.log('[8] 智谱清言：签名、签到与积分');
+{
+  // 时间戳：长度不变，倒数第二位是校验位。
+  const stamp = mangledTimestamp(1797599851094);
+  check('时间戳长度不变', stamp.length === String(1797599851094).length, stamp);
+  {
+    const raw = '1797599851094';
+    const sum = [...raw].reduce((acc, ch) => acc + Number(ch), 0);
+    const expected = ((sum - Number(raw[raw.length - 2])) % 10 + 10) % 10;
+    check('校验位按上游算法算', stamp[stamp.length - 2] === String(expected), stamp);
+  }
+  check('同一毫秒结果稳定', mangledTimestamp(1797599851094) === stamp);
+
+  // 签名：X-Sign = md5(时间戳-随机串-密钥)。
+  const headers = qingyanHeaders({ token: 'abc' });
+  const expectedSign = createHash('md5')
+    .update(`${headers['X-Timestamp']}-${headers['X-Nonce']}-8a1317a7468aa3ad86e997d08f3f31cb`, 'utf8')
+    .digest('hex');
+  check('X-Sign 与算法一致', headers['X-Sign'] === expectedSign, headers['X-Sign']);
+  check('带 App-Name 与设备号', headers['App-Name'] === 'chatglm' && typeof headers['X-Device-Id'] === 'string');
+  check('带 Bearer 令牌', headers.Authorization === 'Bearer abc');
+
+  // 设备号优先用 JWT 里的 device_id 声明。
+  const jwt = `${Buffer.from(JSON.stringify({ alg: 'HS256' })).toString('base64url')}.${Buffer.from(JSON.stringify({ device_id: 'dev-from-jwt' })).toString('base64url')}.sig`;
+  check('设备号从 JWT 解析', qingyanHeaders({ token: jwt })['X-Device-Id'] === 'dev-from-jwt');
+  check('设备号可用用户提供的覆盖', qingyanHeaders({ token: jwt, extra: { deviceId: 'dev-given' } })['X-Device-Id'] === 'dev-given');
+  check('JWT 解析失败不抛', decodeJwtClaims('not-a-jwt') !== null && typeof decodeJwtClaims('not-a-jwt') === 'object');
+
+  // 授权粘贴值：三种写法。
+  const single = parseQingyanGrant('  abc123  ');
+  check('单个 access_token', single.token === 'abc123' && single.refreshToken === undefined);
+  const pair = parseQingyanGrant('abc123|refresh456');
+  check('access_token 与 refresh_token', pair.token === 'abc123' && pair.refreshToken === 'refresh456');
+  const triple = parseQingyanGrant('abc123|refresh456|dev789');
+  check('再加 device_id', triple.deviceId === 'dev789');
+  const json = parseQingyanGrant(JSON.stringify({ token: 'abc123', refreshToken: 'r456', deviceId: 'd789' }));
+  check('JSON 写法也能解析', json.token === 'abc123' && json.refreshToken === 'r456' && json.deviceId === 'd789');
+  check('Bearer 前缀被去掉', parseQingyanGrant('Bearer abc123').token === 'abc123');
+
+  // 积分单位：与清言网页版一致，直接就是积分（不再除以 100）。
+  check('积分余额原样解析', parseQingyanBalance({ status: 0, result: { member_info: { left_score: 12482.28 } } }).total === 12482.28);
+  check('积分余额缺字段时不瞎猜', parseQingyanBalance({ status: 0, result: {} }).total === undefined);
+
+  // 领取：status=10001 是「今日已领」，不是失败。
+  const claimed = parseQingyanClaim({ status: 0, result: { score: 500 } });
+  check('领到积分被识别', claimed.claimed === true && claimed.credit === 500 && claimed.already === false);
+  const already = parseQingyanClaim({ status: 10001 });
+  check('今日已领被识别', already.already === true && already.claimed === false && already.code === 10001);
+
+  // 状态：只读积分活动开关。
+  check('活动开放', parseQingyanStatus({ status: 0, result: true }).enabled === true);
+  check('活动关闭', parseQingyanStatus({ status: 0, result: false }).enabled === false);
+
+  // 状态：读积分流水判断今天有没有到账（上游没有只读的「今天领没领」接口）。
+  const nowSec = Math.floor(Date.now() / 1000);
+  const recordPayload = (rows) => ({ status: 0, result: { list: rows } });
+  const todayRecord = parseQingyanLoginRecord(recordPayload([{ title: '登录赠送', score: 200, created_at: nowSec }]));
+  check('今天的登录赠送算已签到', todayRecord.checkedIn === true && todayRecord.credits === 200, JSON.stringify(todayRecord));
+  const yesterdayRecord = parseQingyanLoginRecord(
+    recordPayload([{ title: '登录赠送', score: 200, created_at: nowSec - 3 * 86400 }]),
+  );
+  check('昨天的不算今天', yesterdayRecord.checkedIn === false, JSON.stringify(yesterdayRecord));
+  const otherRecord = parseQingyanLoginRecord(recordPayload([{ title: '【AgentMore】hello', score: -12, created_at: nowSec }]));
+  check('别的流水不算登录赠送', otherRecord.checkedIn === false, JSON.stringify(otherRecord));
+  check('空流水算未签到', parseQingyanLoginRecord(recordPayload([])).checkedIn === false);
+  check('流水形状也能直接喂状态解析', parseQingyanStatus(recordPayload([{ title: '登录赠送', score: 200, created_at: nowSec }])).checkedIn === true);
+
+  // 目录条目。
+  const spec = PLATFORMS.find((entry) => entry.id === 'qingyan');
+  check('清言已进目录', spec !== undefined);
+  check('清言支持签到与积分', spec.checkin !== null && spec.usage !== null);
+  check('清言签到地址是真实地址', /chatglm\.cn\/chatglm\/member-api\/member\/daily_login_score/.test(spec.checkin.claimUrl));
+  check('清言状态探测是只读地址', /score_record/.test(spec.checkin.statusUrl));
+  check('清言默认本地客户端', defaultAuthOf(spec) === 'local');
+  check('清言两种获取方式都可用', authMethodsOf(spec).join(',') === 'local,authorize');
+  check('清言本地路径指向客户端 cookie 库', /chatglm[\\/]Network[\\/]Cookies/.test(spec.localPaths[0] ?? ''));
+
+  // 本地 cookie 库：会话 cookie 名后面紧跟着明文值。
+  const seg = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
+  const localJwt = `${seg({ alg: 'HS256' })}.${seg({ device_id: 'dev-x' })}.signature-part-long-enough`;
+  const localRefresh = `${seg({ alg: 'HS256' })}.${seg({ uid: 'u1' })}.refresh-part-long-enough`;
+  const blob = `prefix-chatglm_token\u0001\u0002${localJwt}\u0000chatglm_refresh_token\u0001${localRefresh}\u0000suffix`;
+  const local = extractQingyanLocalCredential(blob);
+  check('本地 cookie 库能读到 access token', local?.token === localJwt, local?.token?.length);
+  check('本地 cookie 库能读到 refresh token', local?.extra?.refreshToken === localRefresh);
+  check('本地读不到时不返回垃圾', extractQingyanLocalCredential('这里什么也没有') === undefined);
+  check('智谱开放平台已移除', PLATFORMS.find((entry) => entry.id === 'zhipu') === undefined);
+}
+
+console.log('[9] 智谱清言：端到端（假 fetch）');
+{
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  let loggedOut = true;
+  const commits = [];
+
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url: String(url), method: init.method, headers: init.headers, body: init.body });
+    const json = (payload, status = 200) =>
+      new Response(JSON.stringify(payload), { status, headers: { 'content-type': 'application/json' } });
+
+    if (String(url).includes('/user-api/user/refresh')) {
+      // 续期成功等于重新登录：后续请求应当用新令牌通过。
+      loggedOut = false;
+      return json({ status: 0, result: { access_token: 'new-token', refresh_token: 'new-refresh' } });
+    }
+    if (String(url).includes('/user-api/user/info')) {
+      if (loggedOut) return json({ status: 401, message: '登录态已失效' }, 400);
+      return json({ status: 0, result: { nickname: '测试', member_info: { left_score: 5000 } } });
+    }
+    if (String(url).includes('score_activity_open')) return json({ status: 0, result: true });
+    if (String(url).includes('score_record')) {
+      return json({
+        status: 0,
+        result: { list: [{ title: '登录赠送', score: 200, created_at: Math.floor(Date.now() / 1000) }] },
+      });
+    }
+    if (String(url).includes('daily_login_score')) return json({ status: 0, result: { score: 500 } });
+    return json({ status: 40003, message: 'unexpected' }, 400);
+  };
+
+  try {
+    const spec = PLATFORMS.find((entry) => entry.id === 'qingyan');
+    const adapter = createDeclarativeAdapter(spec, {
+      credentialOf: async () => ({ token: 'old-token', source: 'authorization', extra: { refreshToken: 'old-refresh' } }),
+      commitCredential: async (token, extra) => commits.push({ token, extra }),
+    });
+
+    const status = await adapter.checkinStatus({ token: 'old-token', extra: { refreshToken: 'old-refresh' } });
+    check(
+      '状态探测只读且不改变上游',
+      status.enabled === true && !calls.some((call) => call.url.includes('daily_login_score')),
+    );
+    const statusCall = calls.find((call) => call.url.includes('score_record'));
+    check('状态用 GET', statusCall.method === 'GET', statusCall.method);
+    check('状态请求带签名', typeof statusCall.headers['X-Sign'] === 'string' && statusCall.headers['X-Sign'].length === 32);
+    check('状态读的是积分流水', status.checkedIn === true && status.credits === 200, JSON.stringify(status));
+
+    const claim = await adapter.claimCheckin({ token: 'old-token', extra: { refreshToken: 'old-refresh' } });
+    check('领取被识别为成功', claim.claimed === true && claim.credit === 500, JSON.stringify(claim));
+    const claimCall = calls.find((call) => call.url.includes('daily_login_score'));
+    check('领取用 POST', claimCall.method === 'POST', claimCall.method);
+    check('领取带上 Bearer', claimCall.headers.Authorization === 'Bearer old-token');
+
+    // 登录态失效：续期后重试，并把新令牌回写。
+    loggedOut = true;
+    const before = calls.length;
+    const usage = await adapter.usage({ token: 'old-token', extra: { refreshToken: 'old-refresh' } });
+    check('续期后拿到积分余额', usage.total === 5000, String(usage.total));
+    check('续期请求发出去了', calls.slice(before).some((call) => call.url.includes('/user-api/user/refresh')));
+    check('新令牌回写凭据库', commits.length === 1 && commits[0].token === 'new-token');
+    check('刷新令牌一并回写', commits[0]?.extra?.refreshToken === 'new-refresh');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+}
+
+console.log('[9b] 智谱清言：只给 refresh_token 也能跑通');
+{
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url: String(url), headers: init.headers });
+    const json = (payload, status = 200) =>
+      new Response(JSON.stringify(payload), { status, headers: { 'content-type': 'application/json' } });
+    if (String(url).includes('/user-api/user/refresh')) {
+      return json({ status: 0, result: { access_token: 'fresh-access', refresh_token: 'fresh-refresh' } });
+    }
+    if (String(url).includes('/user-api/user/info')) {
+      if (init.headers.Authorization === 'Bearer fresh-access') {
+        return json({ status: 0, result: { member_info: { left_score: 2500 } } });
+      }
+      return json({ status: 401, message: 'unauthorized user' }, 400);
+    }
+    return json({ status: 40003, message: 'unexpected' }, 400);
+  };
+
+  try {
+    const spec = PLATFORMS.find((entry) => entry.id === 'qingyan');
+    const adapter = createDeclarativeAdapter(spec, {
+      credentialOf: async () => ({ token: 'refresh-only', source: 'local' }),
+    });
+    const usage = await adapter.usage({ token: 'refresh-only' });
+    check('只给 refresh_token 也能拿到余额', usage.total === 2500, String(usage.total));
+    check('续期后换成了新的 access token', calls.some((call) => call.headers.Authorization === 'Bearer fresh-access'));
+    check('续期用的是粘贴的那个令牌', calls.some((call) => call.url.includes('/user-api/user/refresh') && call.headers.Authorization === 'Bearer refresh-only'));
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+}
+
+console.log('[10] 授权交互：面板自己当界面');
+{
+  const committed = [];
+  const authorization = {
+    async begin(request) {
+      request.interaction.notify({ message: '去浏览器登录', url: 'https://example.invalid/login' });
+      const value = await request.interaction.prompt({ kind: 'secret', message: '粘贴令牌', placeholder: 'token' });
+      committed.push(value);
+      return { status: 'authorized' };
+    },
+  };
+  const bridge = createAuthorizationBridge({ authorization });
+  const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  await bridge.start('k1');
+  await tick();
+  const during = bridge.view('k1');
+  check('通知带上了要打开的页面', during.notice?.url === 'https://example.invalid/login');
+  check('提问内容透传给面板', during.prompt?.message === '粘贴令牌' && during.prompt?.kind === 'secret');
+  check('提问时状态是进行中', during.status === 'running');
+
+  bridge.answer('k1', 'tok-123');
+  await tick();
+  check('回答后流程拿到凭证', committed[0] === 'tok-123');
+  check('完成后状态是已授权', bridge.view('k1').status === 'authorized', bridge.view('k1').status);
+
+  await bridge.start('k2');
+  await tick();
+  bridge.cancel('k2');
+  await tick();
+  check('取消后状态是已取消', bridge.view('k2').status === 'cancelled', bridge.view('k2').status);
+  check('没有尝试时是空闲', bridge.view('none').status === 'idle');
+}
+
+console.log('[11] 授权全链路：注册表 → 宿主 begin() → 面板回答 → 凭据落库');
+{
+  // 仿宿主：registerFlow 收流程，begin() 按 key 找到流程并用 session 跑它。
+  const flows = new Map();
+  const authorization = {
+    registerFlow(flow) {
+      flows.set(flow.key, flow);
+      return () => flows.delete(flow.key);
+    },
+    async begin(request) {
+      const flow = flows.get(request.key);
+      if (flow === undefined) throw new Error('no flow');
+      const session = {
+        method: request.method ?? flow.methods[0].id,
+        signal: request.signal,
+        // 宿主的 seam 会把记录写进凭据库，这里照做。
+        commit: async (record) => {
+          committed.push(record);
+          await credentials.modifyRecord(request.key, () => record);
+        },
+        notify: (notice) => request.interaction.notify(notice),
+        prompt: (prompt) => request.interaction.prompt(prompt),
+      };
+      await flow.run(session);
+      return { status: 'authorized' };
+    },
+  };
+  const committed = [];
+  const records = new Map();
+  const credentials = {
+    async readRecord(key) { return records.get(key); },
+    async modifyRecord(key, mutate) {
+      const next = await mutate(records.get(key));
+      if (next !== undefined) records.set(key, next);
+      return next;
+    },
+    async deleteRecord(key) { records.delete(key); },
+  };
+
+  const registry = buildRegistry({ credentials, authorization });
+  registry.registerFlows();
+  const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  await registry.authorize('qingyan');
+  await tick();
+  const view = registry.authorizationView('qingyan');
+  check('授权流程已注册', flows.has('mst-tira-checkin/qingyan'));
+  check('面板拿到了要打开的页面', view.notice?.url === 'https://chatglm.cn/', view.notice?.url);
+  check('面板拿到了提问', view.prompt?.kind === 'secret');
+
+  registry.answerAuthorization('qingyan', 'access|refresh|device');
+  await tick();
+  check('流程提交了凭据记录', committed.length === 1 && committed[0].kind === 'grant');
+  check('提交的是清言的凭据键', committed[0]?.payload?.token === 'access', JSON.stringify(committed[0]?.payload));
+  check('刷新令牌与设备号一并提交', committed[0]?.payload?.refreshToken === 'refresh' && committed[0]?.payload?.deviceId === 'device');
+  check('授权状态变成已授权', registry.authorizationView('qingyan').status === 'authorized');
+
+  // 授权之后，平台应被判为「已配置」。
+  const summary = await registry.summary();
+  const qingyan = summary.platforms.find((row) => row.id === 'qingyan');
+  check('授权后清言变成已配置', qingyan?.status === 'ready', qingyan?.status);
+  check('授权记录进了凭据库', records.has('mst-tira-checkin/qingyan'));
+  // 本机若装了清言客户端，本地读到的登录态优先于授权记录 —— 两种来源都算配置好。
+  check('凭据来源是本地或授权之一', ['local', 'authorization'].includes(qingyan?.credential?.source ?? ''), qingyan?.credential?.source);
+}
+
+console.log('[12] 面板路由：登录按钮打进来会发生什么');
+{
+  const flows = new Map();
+  const committed = [];
+  const records = new Map();
+  const credentials = {
+    async readRecord(key) { return records.get(key); },
+    async modifyRecord(key, mutate) {
+      const next = await mutate(records.get(key));
+      if (next !== undefined) records.set(key, next);
+      return next;
+    },
+    async deleteRecord(key) { records.delete(key); },
+  };
+  const authorization = {
+    registerFlow(flow) { flows.set(flow.key, flow); return () => flows.delete(flow.key); },
+    async begin(request) {
+      const flow = flows.get(request.key);
+      if (flow === undefined) throw new Error('no flow');
+      const session = {
+        method: request.method ?? flow.methods[0].id,
+        signal: request.signal,
+        commit: async (record) => { committed.push(record); await credentials.modifyRecord(request.key, () => record); },
+        notify: (notice) => request.interaction.notify(notice),
+        prompt: (prompt) => request.interaction.prompt(prompt),
+      };
+      await flow.run(session);
+      return { status: 'authorized' };
+    },
+  };
+
+  let handler;
+  const disposers = [];
+  const ctx = {
+    logger: { warn() {}, debug() {}, info() {}, error() {} },
+    get(name) {
+      if (name === 'credentials') return credentials;
+      if (name === 'authorization') return authorization;
+      return undefined;
+    },
+    // effect 的 disposer 必须收尾：插件会起自动签到定时器，不释放就不会退出。
+    effect(factory) {
+      const disposer = factory();
+      if (typeof disposer === 'function') disposers.push(disposer);
+      return disposer;
+    },
+    webServer: { register(config) { handler = config.handler; return () => {}; } },
+    emit() {},
+  };
+
+  const { apply } = await import('../index.js');
+  apply(ctx);
+  check('路由已注册', typeof handler === 'function');
+
+  const server = http.createServer((req, res) => handler(req, res));
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${server.address().port}/mst-tira`;
+
+  try {
+    const started = await fetch(`${base}/authorize?id=qingyan`, { method: 'POST' });
+    const startedBody = await started.json();
+    check('登录按钮的请求返回 200', started.status === 200, String(started.status));
+    check('授权已发起', startedBody?.started === true, JSON.stringify(startedBody));
+
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const polled = await (await fetch(`${base}/authorize?id=qingyan`)).json();
+    check('面板能拿到要打开的页面', polled?.notice?.url === 'https://chatglm.cn/', JSON.stringify(polled?.notice));
+    check('面板能拿到提问', polled?.prompt?.kind === 'secret', JSON.stringify(polled?.prompt));
+
+    const answered = await fetch(`${base}/authorize/answer`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ id: 'qingyan', value: 'access|refresh|device' }),
+    });
+    check('提交令牌返回 200', answered.status === 200, String(answered.status));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    const done = await (await fetch(`${base}/authorize?id=qingyan`)).json();
+    check('授权完成后状态是已授权', done?.status === 'authorized', JSON.stringify(done));
+    check('凭据已落库', committed.length === 1 && committed[0].payload?.token === 'access');
+
+    const summary = await (await fetch(`${base}/summary`)).json();
+    const qingyan = summary?.platforms?.find((row) => row.id === 'qingyan');
+    check('清言在摘要里已配置', qingyan?.status === 'ready', qingyan?.status);
+
+    // 取消路径：发起后立刻取消，不应留下卡住的尝试。
+    await fetch(`${base}/authorize?id=teleagent`, { method: 'POST' });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const cancelled = await fetch(`${base}/authorize/cancel`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: 'teleagent' }) });
+    check('取消返回 200', cancelled.status === 200, String(cancelled.status));
+    const after = await (await fetch(`${base}/authorize?id=teleagent`)).json();
+    check('取消后状态是已取消', after?.status === 'cancelled', JSON.stringify(after));
+
+    // 未知平台要报清楚，而不是静默。
+    const unknown = await fetch(`${base}/authorize?id=nope`, { method: 'POST' });
+    check('未知平台返回 500 且有错误信息', unknown.status === 500, String(unknown.status));
+  } finally {
+    server.closeAllConnections?.();
+    server.close();
+    for (const dispose of disposers) {
+      try { dispose(); } catch { /* 收尾阶段的异常不该打断测试 */ }
+    }
+  }
+}
+
+console.log('[13] 宿主没有授权服务时：面板自己当授权界面');
+{
+  const records = new Map();
+  const credentials = {
+    async readRecord(key) { return records.get(key); },
+    async modifyRecord(key, mutate) {
+      const next = await mutate(records.get(key));
+      if (next !== undefined) records.set(key, next);
+      return next;
+    },
+    async deleteRecord(key) { records.delete(key); },
+  };
+  const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  // 宿主服务取不到：登录必须仍然可用，只是改由面板自己走完流程。
+  const registry = buildRegistry({ credentials, authorization: () => undefined });
+
+  const started = await registry.authorize('qingyan');
+  check('没有宿主服务时登录仍然发起', started?.started === true, JSON.stringify(started));
+  check('登录走的是面板兜底', started?.mode === 'panel', JSON.stringify(started));
+
+  await tick();
+  const view = registry.authorizationView('qingyan');
+  check('面板拿到了要打开的页面', view.notice?.url === 'https://chatglm.cn/', JSON.stringify(view.notice));
+  check('面板拿到了提问', view.prompt?.kind === 'secret', JSON.stringify(view.prompt));
+
+  registry.answerAuthorization('qingyan', 'access|refresh|device');
+  await tick();
+  check('兜底流程完成后状态是已授权', registry.authorizationView('qingyan').status === 'authorized', registry.authorizationView('qingyan').status);
+  const record = records.get('mst-tira-checkin/qingyan');
+  check('兜底流程把凭据写进了凭据库', record?.kind === 'grant' && record?.payload?.token === 'access', JSON.stringify(record));
+  check('刷新令牌与设备号一并入库', record?.payload?.refreshToken === 'refresh' && record?.payload?.deviceId === 'device', JSON.stringify(record?.payload));
+}
+
+console.log('[14] 宿主授权服务晚到：先兜底，服务就绪后改走宿主流程');
+{
+  const flows = new Map();
+  const records = new Map();
+  const credentials = {
+    async readRecord(key) { return records.get(key); },
+    async modifyRecord(key, mutate) {
+      const next = await mutate(records.get(key));
+      if (next !== undefined) records.set(key, next);
+      return next;
+    },
+    async deleteRecord(key) { records.delete(key); },
+  };
+  const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  let host;
+  const registry = buildRegistry({ credentials, authorization: () => host });
+
+  // 服务还没出现：先走面板兜底。
+  const fallback = await registry.authorize('qingyan');
+  check('服务没就绪时走面板兜底', fallback?.mode === 'panel', JSON.stringify(fallback));
+  registry.cancelAuthorization('qingyan');
+  await tick();
+
+  // 服务到位：注册流程并交给宿主跑。
+  host = {
+    registerFlow(flow) { flows.set(flow.key, flow); return () => flows.delete(flow.key); },
+    async begin(request) {
+      const flow = flows.get(request.key);
+      if (flow === undefined) throw new Error('no flow');
+      const session = {
+        method: request.method ?? flow.methods[0].id,
+        signal: request.signal,
+        commit: async (record) => { await credentials.modifyRecord(request.key, () => record); },
+        notify: (notice) => request.interaction.notify(notice),
+        prompt: (prompt) => request.interaction.prompt(prompt),
+      };
+      await flow.run(session);
+      return { status: 'authorized' };
+    },
+  };
+
+  const started = await registry.authorize('qingyan');
+  check('服务就绪后走宿主流程', started?.started === true && started?.mode === undefined, JSON.stringify(started));
+  check('宿主流程已注册', flows.has('mst-tira-checkin/qingyan'));
+
+  await tick();
+  const view = registry.authorizationView('qingyan');
+  check('宿主流程也给出了页面', view.notice?.url === 'https://chatglm.cn/', JSON.stringify(view.notice));
+  registry.answerAuthorization('qingyan', 'access2');
+  await tick();
+  check('宿主流程完成后状态是已授权', registry.authorizationView('qingyan').status === 'authorized', registry.authorizationView('qingyan').status);
+  check('宿主流程的凭据也落库了', records.get('mst-tira-checkin/qingyan')?.payload?.token === 'access2', JSON.stringify(records.get('mst-tira-checkin/qingyan')));
+}
+
+
+console.log('[15] 智谱清言：对话适配器');
+{
+  const provider = createQingyanChatProvider({ credentialOf: async () => ({ token: 'token', extra: {} }) });
+
+  const models = await provider.listModels('mst-qingyan');
+  check('目录里有实测过的模型', models.length === 3, models.map((m) => m.id).join(','));
+  check('模型 id 不重复', new Set(models.map((m) => m.id)).size === models.length);
+  check('每个模型都带 assistantId', QINGYAN_MODELS.every((m) => typeof m.assistantId === 'string' && m.assistantId.length >= 24));
+  check('每个模型都带上下文窗口', QINGYAN_MODELS.every((m) => Number.isInteger(m.contextWindow) && m.contextWindow > 0));
+  check('DSH 的模型校验能过', (await provider.resolveModel('mst-qingyan', 'glm47')).id === 'glm47');
+  check('目录给出上下文窗口', (await provider.resolveModel('mst-qingyan', 'glm47')).context?.contextWindow > 0);
+
+  // 请求体：单条消息不加角色标记，多轮才加。
+  const single = buildQingyanRequestBody(
+    { messages: [{ role: 'user', content: [{ type: 'text', text: '你好' }] }] },
+    QINGYAN_MODELS[0],
+  );
+  check('单条消息是纯文本', single.messages[0].content[0].text === '你好\n', JSON.stringify(single.messages[0].content[0].text));
+  check('请求体带 assistant_id', single.assistant_id === QINGYAN_MODELS[0].assistantId, single.assistant_id);
+  check('请求体带 meta_data', single.meta_data?.if_plus_model === true && single.meta_data?.platform === 'pc');
+  check('对话类型是 user_chat', single.chat_type === 'user_chat');
+
+  const multi = buildQingyanRequestBody(
+    {
+      messages: [
+        { role: 'user', content: [{ type: 'text', text: '我叫小明' }] },
+        { role: 'assistant', content: [{ type: 'text', text: '好的' }] },
+        { role: 'user', content: [{ type: 'text', text: '我叫什么' }] },
+      ],
+    },
+    QINGYAN_MODELS[0],
+  );
+  const prompt = multi.messages[0].content[0].text;
+  check('多轮带角色标记', prompt.includes('<|user|>\n我叫小明') && prompt.includes('<|assistant|>\n好的'), JSON.stringify(prompt));
+  check('多轮以 assistant 标记收尾', prompt.endsWith('<|assistant|>\n'));
+
+  const withTools = buildQingyanRequestBody(
+    {
+      messages: [{ role: 'user', content: [{ type: 'text', text: '查天气' }] }],
+      tools: [{ type: 'function', function: { name: 'get_weather', description: '查天气', parameters: { type: 'object', properties: { location: { type: 'string' } } } } }],
+    },
+    QINGYAN_MODELS[0],
+  );
+  const toolPrompt = withTools.messages[0].content[0].text;
+  check('工具说明写进 system 段', toolPrompt.includes('<|system|>') && toolPrompt.includes('get_weather'));
+  check('约定了 JSON 输出格式', toolPrompt.includes('"tool_calls"'));
+
+  // 工具调用解析：只认本次声明过的工具。
+  const declared = new Set(['get_weather']);
+  const parsed = parseQingyanToolCalls('好的\n{"tool_calls":[{"name":"get_weather","arguments":{"location":"北京"}}]}', declared);
+  check('能解析出工具调用', parsed?.calls?.length === 1 && parsed.calls[0].name === 'get_weather');
+  check('参数是 JSON 字符串', parsed?.calls[0].arguments === '{"location":"北京"}');
+  check('正文里去掉工具 JSON', parsed?.text === '好的', JSON.stringify(parsed?.text));
+  check('未声明的工具不认', parseQingyanToolCalls('{"tool_calls":[{"name":"rm_rf","arguments":{}}]}', declared) === undefined);
+  check('没有 tool_calls 时不解析', parseQingyanToolCalls('普通回答', declared) === undefined);
+  check('字符串里的括号不影响截取', (extractJsonObject('他说 {"tool_calls":[{"name":"a(b)"}]} 结束', 'tool_calls') ?? '').includes('a(b)'));
+
+  // 增量分片 + 结束全文快照：结束快照不能把正文再发一遍。
+  const part = (logic_id, status, content) => ({
+    logic_id, status, role: 'assistant', model: 'moe_54', content,
+  });
+  const events = [
+    { id: '1', conversation_id: 'abcdefabcdefabcdefabcdef', assistant_id: 'x', status: 'init', parts: [] },
+    { status: 'init', parts: [part('L1', 'init', [{ type: 'think', think: '让我' }])] },
+    { status: 'init', parts: [part('L1', 'init', [{ type: 'think', think: '思考' }])] },
+    { status: 'init', parts: [part('L2', 'init', [{ type: 'text', text: '我是' }])] },
+    { status: 'init', parts: [part('L2', 'init', [{ type: 'text', text: '清言' }])] },
+    { status: 'init', parts: [part('L2', 'finish', [{ type: 'text', text: '我是清言' }])] },
+    { status: 'finish', parts: [part('L2', 'finish', [{ type: 'text', text: '我是清言' }])] },
+  ];
+
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url: String(url), init });
+    if (String(url).includes('/conversation/delete')) {
+      return new Response(JSON.stringify({ status: 0, message: 'success' }), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    const encoder = new TextEncoder();
+    const body = new ReadableStream({
+      start(controller) {
+        for (const event of events) controller.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
+        controller.close();
+      },
+    });
+    return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+  };
+
+  try {
+    const chunks = [];
+    for await (const chunk of provider.stream({
+      model: 'glm47',
+      messages: [{ role: 'user', content: [{ type: 'text', text: '介绍下你自己' }] }],
+    })) {
+      chunks.push(chunk);
+    }
+    const text = chunks.filter((c) => c.type === 'text-delta').map((c) => c.text).join('');
+    const reasoning = chunks.filter((c) => c.type === 'reasoning-delta').map((c) => c.text).join('');
+    check('正文按增量拼接', text === '我是清言', JSON.stringify(text));
+    check('结束快照不重复发正文', chunks.filter((c) => c.type === 'text-delta').length === 2, String(chunks.filter((c) => c.type === 'text-delta').length));
+    check('思考进 reasoning 块', reasoning === '让我思考', JSON.stringify(reasoning));
+    check('正常收尾', chunks.at(-1)?.type === 'finish' && chunks.at(-1)?.reason?.kind === 'stop');
+    check('请求打到了清言的 assistant/stream', calls[0]?.url.includes('/chatglm/backend-api/assistant/stream'), calls[0]?.url);
+    check('请求带 Bearer 头', String(calls[0]?.init?.headers?.Authorization ?? '').startsWith('Bearer '));
+    check('请求体是单条 user 消息', JSON.parse(calls[0].init.body).messages.length === 1);
+
+    // 工具调用：正文是 JSON 时还原成结构化调用。
+    const toolEvents = [
+      { status: 'init', parts: [part('L3', 'finish', [{ type: 'text', text: '{"tool_calls":[{"name":"get_weather","arguments":{"location":"北京"}}]}' }])] },
+      { status: 'finish', parts: [part('L3', 'finish', [{ type: 'text', text: '{"tool_calls":[{"name":"get_weather","arguments":{"location":"北京"}}]}' }])] },
+    ];
+    globalThis.fetch = async (url) => {
+      calls.push({ url: String(url), init: undefined });
+      if (String(url).includes('/conversation/delete')) {
+        return new Response(JSON.stringify({ status: 0 }), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      const encoder = new TextEncoder();
+      const body = new ReadableStream({
+        start(controller) {
+          for (const event of toolEvents) controller.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
+          controller.close();
+        },
+      });
+      return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+    };
+
+    const toolChunks = [];
+    for await (const chunk of provider.stream({
+      model: 'glm47',
+      messages: [{ role: 'user', content: [{ type: 'text', text: '查北京天气' }] }],
+      tools: [{ type: 'function', function: { name: 'get_weather', description: '查天气', parameters: { type: 'object', properties: { location: { type: 'string' } } } } }],
+    })) {
+      toolChunks.push(chunk);
+    }
+    const callDelta = toolChunks.find((c) => c.type === 'tool-call-delta');
+    check('工具调用被还原成结构化调用', callDelta?.name === 'get_weather', JSON.stringify(callDelta));
+    check('工具参数带上了', callDelta?.argumentsDelta === '{"location":"北京"}', JSON.stringify(callDelta?.argumentsDelta));
+    check('工具 JSON 不当正文发出去', toolChunks.filter((c) => c.type === 'text-delta').length === 0);
+    check('按工具调用收尾', toolChunks.at(-1)?.reason?.kind === 'tool-calls', JSON.stringify(toolChunks.at(-1)));
+
+    // 没配凭据时给出明确错误，而不是挂掉。
+    const noCred = createQingyanChatProvider({ credentialOf: async () => undefined });
+    const failed = [];
+    for await (const chunk of noCred.stream({ model: 'glm47', messages: [] })) failed.push(chunk);
+    check('没凭据时以错误收尾', failed.at(-1)?.reason?.kind === 'error' && failed.at(-1)?.reason?.failure?.code === 'NO_CREDENTIAL', JSON.stringify(failed.at(-1)));
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+}
+
+
+console.log('[16] 凭据记录格式与旧记录迁移');
+{
+  // DSH 的凭据库只认 <scope>/<id>，两段都要匹配 ^[a-z][a-z0-9-]*$。
+  const key = credentialKeyOf('qingyan');
+  check('key 是 scope/id 两段', /^([a-z][a-z0-9-]*)\/([a-z][a-z0-9-]*)$/.test(key), key);
+  check('key 不是旧冒号格式', !key.includes(':'), key);
+
+  const legacy = [
+    'version: 1',
+    'records:',
+    '  mst-tira-checkin:qingyan:',
+    '    kind: grant',
+    '    payload:',
+    '      token: abc',
+    '      refreshToken: def',
+    "  client-connection/browser-session:",
+    '    kind: grant',
+    '    payload:',
+    '      version: 1',
+    '      secret: s',
+    'refs: {}',
+    '',
+  ].join('\n');
+
+  const migrated = migrateCredentialKeyText(legacy);
+  check('旧 key 被改写', migrated.changed === true && migrated.keys.join(',') === 'mst-tira-checkin/qingyan', JSON.stringify(migrated.keys));
+  check('新 key 落在 records 段', migrated.text.includes('  mst-tira-checkin/qingyan:'), '');
+  check('payload 原样保留', migrated.text.includes('      token: abc') && migrated.text.includes('      refreshToken: def'));
+  check('别的记录不动', migrated.text.includes('  client-connection/browser-session:'));
+  check('再来一次就没有可改的了', migrateCredentialKeyText(migrated.text).changed === false);
+
+  // 真写一次文件：内容保留，键改对，再跑一次是空操作。
+  const dir = await mkdtemp(join(tmpdir(), 'mst-tira-cred-'));
+  const file = join(dir, '.credentials.yaml');
+  try {
+    await writeFile(file, legacy, 'utf8');
+    const result = await migrateLegacyCredentialKeys(dir);
+    check('文件里的旧记录被改了', result.migrated === true, JSON.stringify(result));
+    const after = await readFile(file, 'utf8');
+    check('文件里是新 key', after.includes('mst-tira-checkin/qingyan:') && !after.includes('mst-tira-checkin:qingyan'));
+    check('凭据内容没丢', after.includes('token: abc') && after.includes('secret: s'));
+    check('重复执行是空操作', (await migrateLegacyCredentialKeys(dir)).migrated === false);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+
+  // 没有凭据文件时不应该报错。
+  const empty = await mkdtemp(join(tmpdir(), 'mst-tira-cred-'));
+  try {
+    check('没有凭据文件时返回未迁移', (await migrateLegacyCredentialKeys(empty)).migrated === false);
+  } finally {
+    await rm(empty, { recursive: true, force: true });
+  }
+}
+
+console.log('[17] 智谱清言：模型积分实测');
+{
+  // 标签：实测为 0 说不扣积分，正数给近似值，没有数据就没有标签。
+  check('实测为 0 标不扣积分', creditLabel({ credit: 0 }) === '不扣积分', creditLabel({ credit: 0 }));
+  check('实测为正数给近似值', creditLabel({ credit: 0.35 }) === '约 0.35 积分/条', creditLabel({ credit: 0.35 }));
+  check('没有实测就没有标签', creditLabel(undefined) === undefined);
+
+  // 过期判定：没数据、不是今天、少了模型都算过期。
+  const today = ratesDay();
+  check('没数据算过期', ratesAreStale(undefined, ['glm47']) === true);
+  check('不是今天算过期', ratesAreStale({ day: '1999-01-01', models: { glm47: {} } }, ['glm47']) === true);
+  check('少了模型算过期', ratesAreStale({ day: today, models: {} }, ['glm47']) === true);
+  check('当天齐全不过期', ratesAreStale({ day: today, models: { glm47: { credit: 0 } } }, ['glm47']) === false);
+
+  // 缓存读写。
+  const dir = await mkdtemp(join(tmpdir(), 'mst-tira-rates-'));
+  try {
+    await writeRates(dir, { day: today, models: { glm47: { credit: 0, chars: 100 } } });
+    const read = await readRates(dir);
+    check('缓存能读回来', read?.models?.glm47?.credit === 0, JSON.stringify(read));
+    check('缓存写在 DSH_HOME 下', (await readFile(join(dir, RATES_FILE), 'utf8')).includes('glm47'));
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+
+  // 实测：假 fetch 模拟「发消息前 100 积分、发完 99.65」。
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  let balance = 100;
+  const event = (status) =>
+    `data: ${JSON.stringify({
+      id: 'e1',
+      conversation_id: 'abcdefghijklmnopqrstuvwx',
+      assistant_id: 'a',
+      parts: [{ logic_id: 'l1', status: 'finish', role: 'assistant', model: 'glm47', content: [{ type: 'text', text: '我是清言助手。' }] }],
+      status,
+    })}\n`;
+  const sse = `${event('init')}\n${event('finish')}\n`;
+  globalThis.fetch = async (url, init) => {
+    const target = String(url);
+    calls.push({ url: target, method: init?.method });
+    const json = (payload, status = 200) =>
+      new Response(JSON.stringify(payload), { status, headers: { 'content-type': 'application/json' } });
+    if (target.includes('/user-api/user/info')) return json({ status: 0, result: { member_info: { left_score: balance } } });
+    if (target.includes('/backend-api/assistant/stream')) {
+      balance = 99.65;
+      return new Response(sse, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+    }
+    if (target.includes('/conversation/delete')) return json({ status: 0, message: 'success' });
+    return json({ status: 40003, message: 'unexpected' }, 400);
+  };
+  try {
+    const measured = await measureQingyanCredit({ credential: { token: 't' }, assistantId: 'a' });
+    check('实测出消耗积分', Math.abs(measured.credit - 0.35) < 0.001, String(measured.credit));
+    check('实测统计到输出字数', measured.chars === 7, String(measured.chars));
+    check('实测后自建会话被删掉', calls.some((call) => call.url.includes('/conversation/delete')));
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+
+  // 模型名带标签；没有实测数据就不加。
+  const labeled = await createQingyanChatProvider({
+    credentialOf: async () => ({ token: 't' }),
+    creditLabels: async () => ({ glm47: '不扣积分' }),
+  }).listModels();
+  check('模型名带上实测标签', labeled.find((model) => model.id === 'glm47')?.name === 'GLM-4.7 · 不扣积分', labeled[0]?.name);
+  const plain = await createQingyanChatProvider({ credentialOf: async () => ({ token: 't' }) }).listModels();
+  check('没有实测就不加标签', plain.find((model) => model.id === 'glm47')?.name === 'GLM-4.7', plain[0]?.name);
 }
 
 console.log('');

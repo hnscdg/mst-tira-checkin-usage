@@ -1,6 +1,6 @@
 import React from 'react';
 
-import type { AuthMethod, CheckinRow, Endpoints, PlatformRow } from './types';
+import type { AuthMethod, AuthSession, CheckinRow, Endpoints, PlatformRow, UsageState } from './types';
 
 type Translate = (key: string) => string;
 
@@ -35,10 +35,28 @@ function rowResultLabel(status: CheckinRow['status'], t: Translate): string {
   return t('rowFailed');
 }
 
-/** 积分是上游的精确余额；面板只显示整数，避免出现小数尾数。 */
-function formatCredits(value?: number): string {
+/** 千分位整数；上游给的余额可能是小数，积分一律取整显示。 */
+function formatNumber(value?: number): string {
   if (value === undefined || !Number.isFinite(value)) return '—';
-  return String(Math.round(value));
+  return Math.round(value).toLocaleString('en-US');
+}
+
+/** 套餐额度明细：剩余 / 总额，末尾标出是哪个窗口。 */
+function quotaNoteOf(quota: UsageState['quota'], t: Translate): string | undefined {
+  if (quota === undefined) return undefined;
+  const remaining = quota.total ?? quota.windows?.[0]?.remaining;
+  if (remaining === undefined) return undefined;
+  const head =
+    quota.limit === undefined
+      ? `${t('quotaLabel')} ${formatNumber(remaining)}`
+      : `${t('quotaLabel')} ${formatNumber(remaining)} / ${formatNumber(quota.limit)}`;
+  return quota.label === undefined ? head : `${head}（${quota.label}）`;
+}
+
+/** 账户余额明细：现金 + 赠金 + 代金券。 */
+function balanceNoteOf(balance: UsageState['balance'], t: Translate): string | undefined {
+  if (balance === undefined || typeof balance.total !== 'number') return undefined;
+  return `${t('balanceLabel')} ¥${balance.total.toFixed(2)}`;
 }
 
 /** 凭据获取方式的展示名。 */
@@ -87,6 +105,11 @@ export function PlatformRowView({
   onClearToken,
   onCheckin,
   onAuthMethod,
+  onLogin,
+  onAnswer,
+  onCancelAuth,
+  onOpenUrl,
+  auth,
   lastResult,
 }: {
   row: PlatformRow;
@@ -101,39 +124,126 @@ export function PlatformRowView({
   onClearToken: () => void;
   onCheckin: () => void;
   onAuthMethod: (method: AuthMethod) => void;
+  onLogin: () => void;
+  onAnswer: (value: string) => void;
+  onCancelAuth: () => void;
+  onOpenUrl: (url: string) => void;
+  auth?: AuthSession;
   lastResult?: CheckinRow;
 }): React.ReactElement {
+  const [answer, setAnswer] = React.useState('');
   const credits = row.usage?.total ?? row.checkin?.credits;
   const checkedIn = row.checkin?.checkedIn === true;
+  // 套餐额度与账户余额可能同时存在：主数字只放一个，另一个写成明细行。
+  const notes = [quotaNoteOf(row.usage?.quota, t), balanceNoteOf(row.usage?.balance, t)].filter(
+    (note): note is string => note !== undefined,
+  );
+  // 来源与能力都是次要事实，压成一行弱化文字，别让徽标刷屏。
+  const meta: string[] = [];
+  if (row.credential.sourceLabel !== undefined) meta.push(`${t('source')}: ${row.credential.sourceLabel}`);
+  if (row.checkinSupported) meta.push(t('checkinSupported'));
+  if (row.modelSupported) meta.push(t('modelSupported'));
 
   return React.createElement(
     'div',
     { className: 'mst-tirc__row' },
     React.createElement(
       'div',
-      { className: 'mst-tirc__rowmain' },
+      { className: 'mst-tirc__rowhead' },
       React.createElement(
         'div',
         { className: 'mst-tirc__name' },
         row.displayName,
         row.verified ? React.createElement(Tag, { tone: 'accent' }, t('verified')) : React.createElement(Tag, { tone: 'warn' }, t('unverified')),
       ),
-      React.createElement('p', { className: 'mst-tirc__desc' }, row.description),
+      // 余额放在名字行右侧：不再单独占一列，行内宽度全部留给内容。
       React.createElement(
         'div',
-        { className: 'mst-tirc__tags' },
-        React.createElement(Tag, { tone: row.status === 'ready' ? 'ok' : 'warn' }, row.status === 'ready' ? t('statusReady') : t('statusUnconfigured')),
-        row.credential.sourceLabel !== undefined ? React.createElement(Tag, null, `${t('source')}: ${row.credential.sourceLabel}`) : null,
-        row.checkinSupported ? React.createElement(Tag, null, t('checkinSupported')) : null,
-        row.modelSupported ? React.createElement(Tag, { tone: 'accent' }, t('modelSupported')) : React.createElement(Tag, { tone: 'warn' }, t('needsEndpoint')),
-        row.checkinSupported
-          ? React.createElement(Tag, { tone: checkedIn ? 'ok' : undefined }, checkedIn ? t('checkedIn') : t('notCheckedIn'))
-          : null,
-        lastResult !== undefined ? React.createElement(Tag, { tone: lastResult.status === 'claimed' ? 'ok' : 'warn' }, rowResultLabel(lastResult.status, t)) : null,
+        { className: 'mst-tirc__amount' },
+        React.createElement('span', { className: 'mst-tirc__amountValue' }, formatNumber(credits)),
+        React.createElement(
+          'span',
+          { className: 'mst-tirc__amountUnit' },
+          row.usage?.unit === 'balance' ? t('balanceLabel') : t('credits'),
+        ),
       ),
-      lastResult?.message !== undefined && lastResult.status !== 'claimed'
-        ? React.createElement('p', { className: 'mst-tirc__result mst-tirc__muted' }, lastResult.message)
+    ),
+    React.createElement(
+      'p',
+      { className: 'mst-tirc__desc' },
+      row.description,
+      meta.length > 0 ? ` · ${meta.join(' · ')}` : '',
+    ),
+    React.createElement(
+      'div',
+      { className: 'mst-tirc__tags' },
+      React.createElement(Tag, { tone: row.status === 'ready' ? 'ok' : 'warn' }, row.status === 'ready' ? t('statusReady') : t('statusUnconfigured')),
+      row.checkinSupported
+        ? React.createElement(Tag, { tone: checkedIn ? 'ok' : undefined }, checkedIn ? t('checkedIn') : t('notCheckedIn'))
         : null,
+      // 状态徽标已经写了「今日已签」时，结果同样是「already」就不再重复一个。
+      lastResult !== undefined && !(lastResult.status === 'already' && checkedIn)
+        ? React.createElement(Tag, { tone: lastResult.status === 'claimed' ? 'ok' : 'warn' }, rowResultLabel(lastResult.status, t))
+        : null,
+      // 平台名旁边已经写了「需填地址」，这里就不再重复一个徽标。
+      !row.modelSupported && row.verified ? React.createElement(Tag, { tone: 'warn' }, t('needsEndpoint')) : null,
+    ),
+    // 套餐额度 / 账户余额明细排在徽标下面，弱化成一行小字。
+    notes.length > 0
+      ? React.createElement(
+          'div',
+          { className: 'mst-tirc__notes' },
+          notes.map((note, index) => React.createElement('span', { key: index, className: 'mst-tirc__note' }, note)),
+        )
+      : null,
+    lastResult?.message !== undefined && lastResult.status !== 'claimed'
+      ? React.createElement('p', { className: 'mst-tirc__result mst-tirc__muted' }, lastResult.message)
+      : null,
+    auth !== undefined && auth.status !== 'idle'
+      ? React.createElement(
+          'div',
+          { className: 'mst-tirc__auth' },
+          auth.notice !== undefined && auth.notice.message !== ''
+            ? React.createElement(
+                'p',
+                { className: 'mst-tirc__authNotice' },
+                auth.notice.message,
+                auth.notice.url !== undefined && auth.notice.url !== ''
+                  ? React.createElement(
+                      'button',
+                      { className: 'mst-tirc__linkBtn', onClick: () => onOpenUrl(auth.notice?.url ?? '') },
+                      t('authOpenPage'),
+                    )
+                  : null,
+              )
+            : null,
+          auth.prompt !== undefined
+            ? React.createElement(
+                'div',
+                { className: 'mst-tirc__authPrompt' },
+                React.createElement('input', {
+                  className: 'mst-tirc__input',
+                  type: auth.prompt.kind === 'secret' ? 'password' : 'text',
+                  value: answer,
+                  placeholder: auth.prompt.placeholder ?? t('authPlaceholder'),
+                  onChange: (event: React.ChangeEvent<HTMLInputElement>) => setAnswer(event.target.value),
+                }),
+                React.createElement(
+                  'button',
+                  { className: 'mst-tirc__btn mst-tirc__btn--primary', onClick: () => onAnswer(answer), disabled: busy },
+                  t('authSubmit'),
+                ),
+                React.createElement('button', { className: 'mst-tirc__btn', onClick: onCancelAuth }, t('authCancel')),
+              )
+            : null,
+          auth.status !== 'running' && auth.message !== undefined && auth.message !== ''
+            ? React.createElement('p', { className: 'mst-tirc__authResult' }, auth.message)
+            : null,
+        )
+      : null,
+    React.createElement(
+      'div',
+      { className: 'mst-tirc__controls' },
       React.createElement(
         'label',
         { className: 'mst-tirc__method' },
@@ -151,56 +261,62 @@ export function PlatformRowView({
           ),
         ),
       ),
-      editing
+      // 操作按钮压成底部一行横排小按钮，占位最小；「清除凭据」弱化成文字。
+      !editing
         ? React.createElement(
             'div',
-            { className: 'mst-tirc__editor' },
-            React.createElement(Field, {
-              label: t('chatUrl'),
-              value: draft.chat,
-              placeholder: row.defaultEndpoints.chat || 'https://…/v1/chat/completions',
-              onChange: (value: string) => onDraftChange({ chat: value }),
-            }),
-            React.createElement(Field, {
-              label: t('modelsUrl'),
-              value: draft.models,
-              placeholder: row.defaultEndpoints.models || 'https://…/v1/models',
-              onChange: (value: string) => onDraftChange({ models: value }),
-            }),
+            { className: 'mst-tirc__rowActions' },
+            row.checkinSupported && row.status === 'ready'
+              ? React.createElement(
+                  'button',
+                  { className: 'mst-tirc__btn mst-tirc__btn--sm mst-tirc__btn--primary', onClick: onCheckin, disabled: busy },
+                  busy ? t('checking') : t('checkin'),
+                )
+              : null,
             React.createElement(
-              'div',
-              { className: 'mst-tirc__editorActions' },
-              React.createElement('button', { className: 'mst-tirc__btn mst-tirc__btn--primary', onClick: onSave, disabled: busy }, t('save')),
-              React.createElement('button', { className: 'mst-tirc__btn', onClick: onCancelEdit }, t('cancel')),
+              'button',
+              { className: 'mst-tirc__btn mst-tirc__btn--sm', onClick: onLogin, disabled: busy },
+              row.status === 'ready' ? t('relogin') : t('login'),
             ),
+            React.createElement(
+              'button',
+              { className: 'mst-tirc__btn mst-tirc__btn--sm', onClick: onStartEdit, disabled: busy },
+              t('configure'),
+            ),
+            row.status === 'ready'
+              ? React.createElement(
+                  'button',
+                  { className: 'mst-tirc__btn mst-tirc__btn--sm mst-tirc__btn--ghost', onClick: onClearToken, disabled: busy },
+                  t('clear'),
+                )
+              : null,
           )
         : null,
     ),
-    React.createElement(
-      'div',
-      { className: 'mst-tirc__rowside' },
-      React.createElement(
-        'div',
-        { className: 'mst-tirc__metrics' },
-        React.createElement(
+    editing
+      ? React.createElement(
           'div',
-          null,
-          React.createElement('div', { className: 'mst-tirc__metricValue' }, formatCredits(credits)),
-          React.createElement('div', { className: 'mst-tirc__metricLabel' }, t('credits')),
-        ),
-      ),
-      row.checkinSupported && row.status === 'ready' && !editing
-        ? React.createElement(
-            'button',
-            { className: 'mst-tirc__btn mst-tirc__btn--primary', onClick: onCheckin, disabled: busy },
-            busy ? t('checking') : t('checkin'),
-          )
-        : null,
-      !editing ? React.createElement('button', { className: 'mst-tirc__btn', onClick: onStartEdit, disabled: busy }, t('configure')) : null,
-      row.status === 'ready' && !editing
-        ? React.createElement('button', { className: 'mst-tirc__btn mst-tirc__btn--danger', onClick: onClearToken, disabled: busy }, t('clear'))
-        : null,
-    ),
+          { className: 'mst-tirc__editor' },
+          React.createElement(Field, {
+            label: t('chatUrl'),
+            value: draft.chat,
+            placeholder: row.defaultEndpoints.chat || 'https://…/v1/chat/completions',
+            onChange: (value: string) => onDraftChange({ chat: value }),
+          }),
+          React.createElement(Field, {
+            label: t('modelsUrl'),
+            value: draft.models,
+            placeholder: row.defaultEndpoints.models || 'https://…/v1/models',
+            onChange: (value: string) => onDraftChange({ models: value }),
+          }),
+          React.createElement(
+            'div',
+            { className: 'mst-tirc__editorActions' },
+            React.createElement('button', { className: 'mst-tirc__btn mst-tirc__btn--primary', onClick: onSave, disabled: busy }, t('save')),
+            React.createElement('button', { className: 'mst-tirc__btn', onClick: onCancelEdit }, t('cancel')),
+          ),
+        )
+      : null,
   );
 }
 

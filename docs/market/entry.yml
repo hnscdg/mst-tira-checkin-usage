@@ -2,6 +2,6 @@ url: https://github.com/hnscdg/mst-tira-checkin-usage
 name: hnscdg/mst-tira-checkin-usage
 category: usage
 description:
-  en: DSH sidebar plugin that runs daily check-in, shows credit balances and registers model providers for Trae, WorkBuddy, MiniMax Code, TeleAgent, DuMate, Tabbit, AutoClaw and Zhipu Qingyan. Trae, WorkBuddy and MiniMax Code work out of the box; the other platforms need their endpoints filled in the panel.
-  zh: DSH 侧栏插件：完成每日签到、积分查看，并把各平台注册成可选模型，支持 Trae、WorkBuddy、MiniMax Code、TeleAgent、DuMate、Tabbit、AutoClaw、智谱清言。Trae、WorkBuddy、MiniMax Code 开箱可用，其余平台需要在面板里填入接口地址。
+  en: DSH sidebar plugin that runs daily check-in, shows credit balances and registers model providers for Trae, WorkBuddy, MiniMax Code, TeleAgent, DuMate, Tabbit, AutoClaw and Zhipu Qingyan. Trae, WorkBuddy and MiniMax Code work out of the box; Zhipu Qingyan adds daily login credit lookup, balance lookup and chat.
+  zh: DSH 侧栏插件：完成每日签到、积分查看，并把各平台注册成可选模型，支持 Trae、WorkBuddy、MiniMax Code、TeleAgent、DuMate、Tabbit、AutoClaw、智谱清言。Trae、WorkBuddy、MiniMax Code 开箱可用；智谱清言支持每日登录积分到账确认、积分余额查询与直接对话。
 icon: https://raw.githubusercontent.com/hnscdg/mst-tira-checkin-usage/main/assets/icon-180.png

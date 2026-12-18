@@ -19,6 +19,9 @@ import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 
 import { createAutoCheckin } from './lib/engine.mjs';
+import { createQingyanRateManager } from './lib/qingyan-rates.mjs';
+import { QINGYAN_MODELS, measureQingyanCredit } from './lib/adapters/qingyan-chat.mjs';
+import { migrateLegacyCredentialKeys } from './lib/credentials/migrate.mjs';
 import { buildRegistry } from './lib/registry.mjs';
 import { readProgress, writeProgress } from './lib/store.mjs';
 
@@ -32,17 +35,99 @@ export function apply(ctx) {
   const dshHome = process.env.DSH_HOME ?? join(homedir(), '.dsh');
   const settingsPath = join(dshHome, '.mst-tira-checkin-usage.json');
 
-  const credentials = optional('credentials');
-  const authorization = optional('authorization');
+  /*
+   * 先修历史遗留。
+   *
+   * 早先版本把凭据写成 `mst-tira-checkin:qingyan`，DSH 的凭据库只认
+   * `<scope>/<id>`：读到不认识的 key 就整份文件拒绝加载，凭据服务起不来，
+   * 桌面端在 welcome 阶段读凭据失败 —— 表现是 DSH 每次启动都崩。
+   *
+   * 这里把旧 key 就地改名（记录内容不动，凭据不丢）。当次启动救不回来，
+   * 因为凭据服务先失败；下一次启动就正常了。
+   */
+  void migrateLegacyCredentialKeys(dshHome).then(
+    (result) => {
+      if (result.migrated === true) {
+        logger?.warn?.(
+          `mst-tira-checkin-usage: 已修复 ${result.keys.length} 条旧格式凭据记录（${result.keys.join('、')}）；请重启一次 DSH`,
+        );
+      }
+    },
+    (error) => {
+      logger?.warn?.('mst-tira-checkin-usage: 凭据记录修复失败', error);
+    },
+  );
 
-  const registry = buildRegistry({ credentials, authorization, logger });
-
-  function optional(name) {
+  /*
+   * 宿主服务要「用到时再取」，不能在 apply 阶段取死。
+   *
+   * cordis 的 ctx.get() 只返回已经 ACTIVE 的服务：插件 apply 的那一刻，
+   * 凭据服务 / 授权服务未必就绪，取早了拿到的是 undefined，而且之后
+   * 再也不会更新 —— 表现就是「登录按钮点了没反应」。
+   */
+  const service = (name) => {
     try {
       return ctx.get(name);
     } catch {
       return undefined;
     }
+  };
+
+  /**
+   * 清言模型积分消耗的实测管理器。
+   *
+   * 上游不给 per-model 倍率（Trae 的 `consumption_rate.rate` 清言没有对应字段），
+   * 所以只能自己量：发一条固定探针，比对前后的积分余额。
+   * 声明在 registry 之前是因为要用它的 labelMap，赋值在之后（闭包里晚取）。
+   */
+  let qingyanRates;
+
+  const registry = buildRegistry({
+    credentials: () => service('credentials'),
+    authorization: () => service('authorization'),
+    logger,
+    qingyanCreditLabels: async () => (qingyanRates === undefined ? {} : qingyanRates.labelMap()),
+  });
+
+  qingyanRates = createQingyanRateManager({
+    dshHome,
+    models: QINGYAN_MODELS,
+    logger,
+    credentialOf: async () => registry.entry('qingyan')?.chain.resolve(),
+    measure: async (model, credential) => measureQingyanCredit({ credential, assistantId: model.assistantId }),
+  });
+
+  /**
+   * 等宿主服务就绪再做事。
+   *
+   * 优先用 ctx.inject（cordis 会等依赖到位再跑回调，服务换了还会重跑）；
+   * 它不可用时退回轮询。两种方式都不阻塞插件加载：服务永远不来，
+   * 结果只是不注册而已。
+   */
+  function whenService(name, callback) {
+    if (typeof ctx.inject === 'function') {
+      try {
+        ctx.inject([name], () => callback());
+        return;
+      } catch {
+        // 退回轮询。
+      }
+    }
+    let attempts = 0;
+    const timer = setInterval(() => {
+      attempts += 1;
+      if (service(name) === undefined) {
+        // 两分钟还没来就别再空转了。
+        if (attempts >= 60) {
+          clearInterval(timer);
+          logger?.warn?.(`mst-tira-checkin-usage: 宿主服务 ${name} 始终不可用`);
+        }
+        return;
+      }
+      clearInterval(timer);
+      callback();
+    }, 2000);
+    ctx.effect(() => () => clearInterval(timer));
   }
 
   /* ---------------------------------------------------------------- 设置 */
@@ -89,13 +174,24 @@ export function apply(ctx) {
 
   /* ------------------------------------------------------------ 授权流程 */
 
-  ctx.effect(() => registry.registerFlows(), 'mst-tira-checkin-usage: authorization flows');
+  // 授权流程等授权服务就绪后再注册；服务不来也没关系，面板会走自带兜底。
+  whenService('authorization', () => registry.registerFlows());
 
   /* -------------------------------------------------------------- 模型接入 */
 
-  if (optional('llm') !== undefined) {
-    ctx.effect(() => registry.registerModels(ctx, ctx.get('llm')), 'mst-tira-checkin-usage: model providers');
-  }
+  // 模型接入同理：等 llm 服务就绪再注册 provider。
+  whenService('llm', () => {
+    const llm = service('llm');
+    if (llm === undefined) return;
+    registry.registerModels(ctx, llm);
+    // 模型积分消耗：缓存过期就实测一次（实测会发探针消息、删掉自建会话）。
+    void qingyanRates
+      .refreshIfStale()
+      .then((changed) => {
+        if (changed === true) ctx.emit?.('llm/models-updated', 'mst-qingyan');
+      })
+      .catch(() => {});
+  });
 
   /* ---------------------------------------------------------------- 签到循环 */
 
@@ -137,6 +233,34 @@ export function apply(ctx) {
 
             if (req.method === 'GET' && path === 'summary') {
               return json(res, 200, await registry.summary());
+            }
+
+            /* 授权：面板自己当界面，所以登录就发生在面板里。 */
+
+            if (req.method === 'POST' && path === 'authorize') {
+              const body = await readJson(req);
+              const target = typeof body.id === 'string' && body.id !== '' ? body.id : id;
+              if (target === '') return json(res, 400, { error: '缺少平台 id' });
+              return json(res, 200, await registry.authorize(target));
+            }
+
+            if (req.method === 'GET' && path === 'authorize') {
+              if (id === '') return json(res, 400, { error: '缺少平台 id' });
+              return json(res, 200, registry.authorizationView(id));
+            }
+
+            if (req.method === 'POST' && path === 'authorize/answer') {
+              const body = await readJson(req);
+              const target = typeof body.id === 'string' && body.id !== '' ? body.id : id;
+              if (target === '') return json(res, 400, { error: '缺少平台 id' });
+              return json(res, 200, registry.answerAuthorization(target, body.value));
+            }
+
+            if (req.method === 'POST' && path === 'authorize/cancel') {
+              const body = await readJson(req);
+              const target = typeof body.id === 'string' && body.id !== '' ? body.id : id;
+              if (target === '') return json(res, 400, { error: '缺少平台 id' });
+              return json(res, 200, registry.cancelAuthorization(target));
             }
 
             if (req.method === 'POST' && path === 'checkin') {
