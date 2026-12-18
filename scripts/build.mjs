@@ -15,7 +15,7 @@ const root = path.join(__dirname, '..');
 const out = path.join(root, 'client.js');
 const srcDir = path.join(root, 'src-react');
 
-const PLUGIN_ID = '@local/mst-tira-checkin-usage';
+const PLUGIN_ID = 'mst-tira-checkin-usage';
 
 const BANNER = `window.__ModuleLoader__.load({\n  id: '${PLUGIN_ID}',\n  factory(require) {\n    var module = { exports: {} };\n    var exports = module.exports;\n`;
 const FOOTER = '\n    return module.exports;\n  },\n});';

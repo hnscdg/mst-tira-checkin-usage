@@ -48,5 +48,5 @@ export function apply(ctx: PluginContext): void {
 
 export const inject: string[] = ['slots', 'locale', 'layout'];
 
-export const PLUGIN_ID = '@local/mst-tira-checkin-usage';
+export const PLUGIN_ID = 'mst-tira-checkin-usage';
 export const _reactReady = Boolean(useReact);
