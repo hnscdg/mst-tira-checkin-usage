@@ -12,17 +12,16 @@ DSH CLI 没有 `dsh plugin publish`。市场的唯一上架动作是：**向列�
 
 | 事项 | 状态 |
 | --- | --- |
-| GitHub 公开仓库 | ✅ 已建（2026-12-18 12:10 UTC），空仓库待首次推送 |
+| GitHub 公开仓库 | ✅ 已建并推送完成（`main`，50 个文件） |
 | `package.json` 有 `dsh.bundle` | ✅ `patch: ./cordis.patch.yml` |
 | `cordis.patch.yml` | ✅ |
-| 包名可发 npm | ✅ 改为 `mst-tira-checkin-usage`（registry 上未被占用，已移除 `private`） |
-| LICENSE / repository / homepage / keywords | ✅ 已补 |
+| 包名可发 npm | ✅ `mst-tira-checkin-usage`（registry 上未被占用，已移除 `private`） |
+| LICENSE / repository / homepage / keywords | ✅ 已补，GitHub 已识别为 MIT |
 | 市场卡片图标 | ✅ `assets/icon-180.png`（SVG 会被拒） |
-| 收录条目 YAML | ✅ `docs/market/entry.yml` |
-| 首次推送 | ⬜ 需要 GitHub 授权 |
+| 收录条目 YAML | ✅ `docs/market/entry.yml`，已用市场自己的校验逻辑本地预检通过 |
+| 仓库 topic `dsh-plugin` | ✅ 已设置 |
+| 市场 PR | 🟡 草稿已开：<https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/24392>；仓库满 1 天后转正式评审（最早 2026-12-19 12:10 UTC / 北京时间 20:10） |
 | npm publish | ⬜ 需要 npm 账号并登录 |
-| 仓库 topic `dsh-plugin` | ⬜ 仓库设置里加 |
-| 提 PR | ⬜ 仓库满 1 天后（最早 2026-12-19 12:10 UTC / 北京时间 20:10） |
 
 ## CI 会依次检查的 4 项
 
