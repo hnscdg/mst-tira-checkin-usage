@@ -20,7 +20,9 @@ DSH CLI 没有 `dsh plugin publish`。市场的唯一上架动作是：**向列�
 | 市场卡片图标 | ✅ `assets/icon-180.png`（SVG 会被拒） |
 | 收录条目 YAML | ✅ `docs/market/entry.yml`，已用市场自己的校验逻辑本地预检通过 |
 | 仓库 topic `dsh-plugin` | ✅ 已设置 |
-| 市场 PR | 🟡 草稿已开：<https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/24392>；仓库满 1 天后转正式评审（最早 2026-12-19 12:10 UTC / 北京时间 20:10） |
+| 发布提交与标签 | ✅ `fb6d52c`（release: 0.3.0）+ 附注标签 `v0.3.0`，2026-12-19 09:18 UTC 推送 |
+| `docs/market/index-entry.json` | ✅ `publishTimestamp` 已填（1797671886580，2026-12-19 09:18 UTC） |
+| 市场 PR | 🟡 已开且**非草稿**：<https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/24392>；条目 YAML 已于 2026-12-19 推 `1fae203` 更新为当前文案（去掉 Tabbit、补商汤小浣熊）。CI 在维护者队列里排队；「仓库年龄」一项要满 1 天（2026-12-19 12:10 UTC / 北京时间 20:10）才会通过，gate 说明写的是自动重跑，不需要关 PR 或重提 |
 | npm publish | ⬜ 需要 npm 账号并登录 |
 
 ## CI 会依次检查的 4 项
@@ -40,7 +42,8 @@ DSH CLI 没有 `dsh plugin publish`。市场的唯一上架动作是：**向列�
 后续发版直接在当前目录提交并推送即可，**不再需要** subtree 拆分：
 
 ```bash
-git push github main
+git push origin main
+git push origin v0.3.0
 ```
 
 > 历史记录：最初插件住在内容仓库 `D:/MST/tira/mst-tira-checkin-usage` 下，
@@ -65,6 +68,8 @@ npm publish --registry=https://registry.npmjs.org/
 GitHub 仓库 → About 右侧齿轮 → Topics 添加 `dsh-plugin`。市场按 topic 识别插件仓库。
 
 ### 4. 等满 1 天，再提 PR
+
+> 现状：PR 已在此前开好（#24392），仓库满 1 天后 gate 自动转通过；后续改动直接推同一分支。
 
 Fork `https://github.com/awesome-dsh-plugin/awesome-dsh-plugin`，加一个文件：
 
