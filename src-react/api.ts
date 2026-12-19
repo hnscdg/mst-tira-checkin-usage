@@ -78,3 +78,8 @@ export function saveOverrides(overrides: Record<string, unknown>): Promise<Setti
 export function saveAuthMethod(authMethods: Record<string, string>): Promise<Settings> {
   return request<Settings>('settings', { method: 'POST', body: JSON.stringify({ authMethods }) });
 }
+
+/** 重启 DSH 应用与 Host（会中断当前会话，前端需二次确认）。 */
+export function restartDsh(): Promise<{ ok: boolean; message?: string }> {
+  return request<{ ok: boolean; message?: string }>('restart', { method: 'POST' });
+}

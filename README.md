@@ -39,13 +39,13 @@ dsh plugin --profile web add mst-tira-checkin-usage
 | TeleAgent | `agent.teleai.com.cn/superCowork/sapi/api/v1/chat/completions`（v1 签名） | 插件内置（上游无目录接口） | 星辰桌面客户端（登录态自解）→ 凭据库 → 浏览器授权 |
 | DuMate | 需填（积分与签到已接 BCE 控制台；模型接入在下一阶段） | 需填 | 本地客户端（读客户端 cookie） → 浏览器授权 |
 | AutoClaw | 需填（本地 Agent 消费模型，不对外提供接口；可指向 Z.ai 兼容地址） | 需填 | 本地客户端（自动解 safeStorage 凭据） → 浏览器授权 |
-| 商汤小浣熊 | 需填（office agent 会话协议未验证，暂不注册模型） | 插件内置（U1 Pro / U1.6 Lite / U1.5 Lite） | 浏览器授权（粘贴 `xhx_token`） |
+| 商汤小浣熊 | `xiaohuanxiong.com/api/web/llm/v2/chat/completions`（OpenAI 兼容，已实测） | 插件内置（GLM-5.3 Flash / 小浣熊 Agent / DeepSeek V4.1 Flash） | 浏览器授权（粘贴 `xhx_token`） |
 
 Trae / WorkBuddy / 智谱清言 / TeleAgent 的签到、积分与模型，以及 DuMate 的签到与积分**全部由本插件直接实现**，不依赖其它插件：
-- Trae：从本机客户端 `storage.json` 解密登录态，走 `llm_utils_chat` 私有 SSE 协议；
-  客户端 2.3.119685 已改用 `/api/agent/v5/generate`，插件的旧版通道会被上游
-  `4011` 限流：插件已停止自动重试、不再自设冷却，并把 `4011` / `1005` 分别报成
-  「上游限流」和「套餐限制」；完整的 v5 通道接入未完成（v5 请求体未公开，实测仍 `4001 invalid request`）。
+- Trae：从本机客户端 `storage.json` 解密登录态，走 `llm_utils_chat` 私有 SSE 协议。
+  本账号的 SOLO 聊天通道目前被上游限流，所有 function 一律 `4011`（实证见下文
+  「Trae 为什么发不出消息」）；插件不自动重试，并把 `4011` / `1001` / `1005` 分别报成
+  「账号级限流」「鉴权失败」「套餐限制」。签到与模型目录走的是别的接口，不受影响。
 - WorkBuddy：从本机客户端登录文件读取凭据（加密时向桌面端取密钥），走 `/v2/chat/completions`；
 - 智谱清言：读清言客户端 cookie 里的登录态，走网页版自己的 `assistant/stream` 私有协议；
 - TeleAgent：直接解星辰桌面客户端落盘的登录态（AES-GCM + DPAPI），走云网关的 **v1 两轮 HMAC 签名**；
@@ -264,11 +264,14 @@ DuMate 是百度千帆的桌面客户端（Electron，内部名 `qianfan-desktop
 面板里「今日已签」= 今天的流水里有那笔 `daily_grant`；点「签到」= 发心跳再复查流水。
 当天额度还没出现在流水里时，插件只报「已续期、尚未到账」，不伪造积分。
 
-**模型**：网页模型选择器里的真实值是 `sensenova-u1-pro`（U1 Pro）、`sensenova-u1.6`
-（U1.6 Lite）与旧值 `sensenova-u1.5-lite`。对话走 office agent 会话
-（`POST /api/web/office/v3/agent/sessions` → `POST /sessions/{id}/chat-conversations`），
-请求体与 SSE 事件尚未验证，因此插件**不注册**小浣熊模型 provider，避免把没测过的协议冒充可用；
-积分与签到不受影响。
+**模型**：对话走 OpenAI 兼容端点 `POST /api/web/llm/v2/chat/completions`（2026-12-19 实测），
+三个可用模型来自客户端 `default-session-model-binding.json`：
+`sn-glm-5-3-flash`（GLM-5.3 Flash）、`raccoon-090dd3`（小浣熊 Agent，深度思考）、
+`sn-deepseek-v4-1-flash-1017`（DeepSeek V4.1 Flash）。三者实测均返回标准 `chat.completion`。
+网页选择器里的 `sensenova-u1-pro` / `sensenova-u1.6` 只是展示名，上游 chat 接口不认
+（`param model unsupport`）。上游没有模型目录接口（`GET .../models` 返回 404），
+故模型列表由插件内置 `XHX_MODELS` 提供，注册进 provider 目录与模型发现。
+（旧版 office agent 会话协议 `sessions` → `chat-conversations` 未验证，现已不采用。）
 
 ## 每平台可选凭据获取方式
 
@@ -417,6 +420,47 @@ node scripts/probe-qingyan-checkin.mjs   # 用真实登录态跑一遍清言签�
 
 `probe` 需要本机已登录 Trae，会真连一次上游（只读目录，不消耗额度）。
 
+## Trae 为什么发不出消息（2026-12-19 实证）
+
+结论：**不是插件选错通道，是本账号的 SOLO 聊天通道被上游限流**。
+
+1. **13 个 function 返回同一个错误**。同一令牌打 `POST /api/agent/v3/llm_utils_chat`，`function` 依次取
+   `solo_agent_remote`、`solo_work_remote`、`solo_work_lite`、`solo_agent`、`chat_v3`、`solo_coder`、
+   `chat`、`code_chat`、`doc_chat`、`web_chat`、`inline_chat`、`solo_work` 及其变体，全部是
+   `HTTP 200` + `event:error`，内容一致：
+   `{"code":4011,"message":"We're sorry, your requests have exceeded the rate limit. Please wait and try again later."}`。
+2. **不是瞬时抖动**：间隔 20 秒连打两次仍是 4011，跨 1 小时复测仍是 4011。
+3. **不是模型问题**：`get_detail_param` 能正常列出 `deepseek-v4.1-flash`（`deepseek-v4.1-flash__dev`）等模型，换模型结果相同。
+4. **不是令牌陈旧**：照 `dsh-connect-trae` 的 `ExchangeToken` 流程，用本机 `refreshToken` 换出新令牌
+   （HTTP 200，返回 `Token`/`UserJwt`/`TokenExpireAt`），再打同一端点依旧被拒。
+5. **不是插件差异**：`dsh-connect-trae` 4.19.21 的状态文件 `~/.dsh/.trae-connect-state.json` 里
+   `userId=728341597137044`，与本机 `storage.json` 是**同一个账号**；它用的同样是
+   `llm_utils_chat` + `get_detail_param`（见其 `lib/index.js` 的 `prepareSoloBody`、`TRAE_CHANNEL_PRIORITY`），
+   并不存在能绕过限流的另一条通道。插件的通道顺序与默认 function 已对齐它的
+   `solo_work_remote → solo_work_lite → solo_agent_remote → chat_v3 → solo_coder` / `solo_work_lite`。
+
+### 试过但走不通的两条岔路
+
+- **`create_agent_task`（agent 任务通道）**：这条通道**没有** 4011，能返回 `task_created` →
+  `model_config` → `agent_status`。补齐 `plugin_channel: 'icube-ai'`、`agent_version: '1'`、
+  `os_type: 'windows'` 后它停在
+  `8000001 failed to render user input message: ... no user input prompt template found for agent type: solo_coder`。
+  `get_detail_param` 的 `metadata.encrypted_prompt_set` 里确实有 `trae_agent_solo_coder.*` 的
+  `master_agent` / `misc` / `compact_prompt` 模板，但 `prompt_template` 是高熵密文（首字节随机，
+  与登录态的 `iCubeAuthInfo` AES 格式不同），只有客户端自身能解；把 `user_input_prompt` /
+  `initial_prompt` / `sequential_prompt` / `prompts{...}` 直接塞进请求体，服务端一律忽略
+  （错误里 `prompt status: userInputPrompt:, initial:, sequential:` 始终为空）。纯插件复现不了，
+  所以没有接。
+- **其它端点**：`/api/agent/v3/llm_chat`、`/api/agent/v3/chat`、`/api/agent/v3/solo_chat`、
+  `/api/agent/v1/chat/completions`、`/api/bot/v1/chat` 全部 404；`/api/llm/v1/chat/completions`
+  存在，但要 Trae 自己的 API Key（`401 invalid_api_key`），IDE 登录态换来的令牌不通用。
+
+### 当前行为
+
+- 目录与签到照常：`get_detail_param`、`/api/remote/v1/models`、签到接口都不在限流范围。
+- 聊天失败会明确报「账号级限流」，不再暗示是通道选错；**不自动重试**，避免加重限流。
+- 等 Trae 侧额度恢复（或换一个有额度的账号登录客户端）即可，插件不用改代码。
+
 ## 版本说明
 
 当前版本 **0.2.0**（2026-12-19）：
@@ -426,12 +470,14 @@ node scripts/probe-qingyan-checkin.mjs   # 用真实登录态跑一遍清言签�
 - 新增 AutoClaw 积分自动读取（本机 safeStorage 凭据自动解密）；
 - 面板新增签到/积分地址覆盖；
 - 修复模型切换失败的上下文预算问题（统一 128K 窗口 + 8K 输出）。
+- Trae：通道顺序与默认 function 对齐 `dsh-connect-trae`（`solo_work_lite`），并把 `4011`
+  归因为账号级限流（附 13 个 function 的复现证据），新增 `1001` 鉴权失败的单独提示。
 
 完整变更见 [CHANGELOG.md](./CHANGELOG.md)。
 
 ## 说明
 
-- **Trae 4011 / 限流**：4011（以及 3004、4017）是上游限流。客户端 2.3.119685 已改走 `/api/agent/v5/generate`，插件仍用旧版 `llm_utils_chat`，该通道对免费账号持续返回 4011；插件不再把它伪装成 429、不再自动重试与冷却，而是明确提示「上游限流」。
+- **Trae 4011 / 限流**：4011（以及 3004、4017）是**账号级**上游限流，换 function、换模型、换令牌都绕不过去（证据见上文「Trae 为什么发不出消息」）。插件不再把它伪装成 429，也不再自动重试与冷却，而是明确报「账号级限流」。
 - 自动签到**默认关闭**。开启后每天在随机时段执行一次。
 - 签到使用的是你**自己账号**已有的权益，不绕过计费，也不提供免费额度。
 - 上游接口属于各平台内部接口，可能随时变更；地址可覆盖就是为了应对这一点。

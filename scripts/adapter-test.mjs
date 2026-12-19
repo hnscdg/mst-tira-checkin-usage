@@ -262,7 +262,8 @@ console.log('[5] 平台目录与默认凭据方式');
     '小浣熊余额解析字符串积分',
     parseXhxBalance({ data: { available_points: '1200', enterprise_topup_points: '200' } }).available === 1200,
   );
-  check('小浣熊模型列表含 U1 Pro', XHX_MODELS.some((model) => model.id === 'sensenova-u1-pro'));
+  check('小浣熊模型列表含实测的 GLM-5.3 Flash', XHX_MODELS.some((model) => model.id === 'sn-glm-5-3-flash'));
+  check('小浣熊模型列表含实测的 DeepSeek V4.1 Flash', XHX_MODELS.some((model) => model.id === 'sn-deepseek-v4-1-flash-1017'));
   check(
     '小浣熊今日到账按北京时间判定',
     findXhxTodayGrant(
@@ -296,11 +297,15 @@ console.log('[5b] 小浣熊：登录心跳 + 流水复查');
 
 console.log('[5c] Trae：通道与错误分类');
 {
-  check('Trae 默认通道对齐客户端', TRAE_DEFAULT_FUNCTION === 'solo_agent_remote');
+  check('Trae 默认通道对齐 dsh-connect-trae', TRAE_DEFAULT_FUNCTION === 'solo_work_lite');
 
   const limited = classifyTraeError({ code: 4011, message: 'exceeded the rate limit' });
   check('Trae 4011 不再伪装成 HTTP 429', limited.code === 'TRAE_RATE_LIMITED_4011' && limited.status === undefined);
   check('Trae 4011 明确说明不再自动重试', /不再自动重试|停止自动重试/.test(limited.message));
+  check('Trae 4011 归因为账号级限流而不是通道选错', /13 个 function/.test(limited.message) && /换通道/.test(limited.message));
+
+  const unauthorized = classifyTraeError({ code: 1001 });
+  check('Trae 1001 标为鉴权失败', unauthorized.code === 'TRAE_UNAUTHORIZED' && /重新登录/.test(unauthorized.message));
 
   const plan = classifyTraeError({ code: 1005, extra: '{"plan":5}' });
   check('Trae 1005 标出套餐限制', plan.code === 'TRAE_PLAN_REQUIRED' && /plan 5/.test(plan.message));

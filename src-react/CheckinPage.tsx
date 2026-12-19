@@ -13,6 +13,7 @@ import {
   saveOverrides,
   saveSettings,
   startAuthorization,
+  restartDsh,
 } from './api';
 import { applyDraft, draftFrom, EMPTY_DRAFT, PlatformRowView } from './components';
 import type { Draft } from './components';
@@ -203,6 +204,22 @@ export default function CheckinPage({ t }: { t: Translate }): React.ReactElement
     window.open(url, '_blank', 'noopener');
   };
 
+  /** 重新加载插件界面：走 DSH 前端标准的整页重载路径（与宿主 reloadPage 一致）。 */
+  const reloadPlugin = () => {
+    window.location.reload();
+  };
+
+  /** 重启 DSH 应用与 Host：会中断当前会话，必须二次确认。 */
+  const restartDshHost = async () => {
+    if (!window.confirm(t('restartDshConfirm'))) return;
+    setError(undefined);
+    try {
+      await restartDsh();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    }
+  };
+
   // 轮询进行中的授权：先拿到「打开页面」，再拿到「粘贴令牌」的提问。
   React.useEffect(() => {
     const running = Object.keys(auth).filter((key) => auth[key]?.status === 'running');
@@ -241,6 +258,11 @@ export default function CheckinPage({ t }: { t: Translate }): React.ReactElement
         'div',
         { className: 'mst-tirc__actions' },
         React.createElement('button', { className: 'mst-tirc__btn', onClick: load, disabled: loading }, t('refresh')),
+        React.createElement(
+          'button',
+          { className: 'mst-tirc__btn', onClick: reloadPlugin, title: t('reloadPluginHint') },
+          t('reloadPlugin'),
+        ),
         React.createElement(
           'button',
           { className: 'mst-tirc__btn mst-tirc__btn--primary', onClick: runAll, disabled: busy !== undefined || platforms.length === 0 },
@@ -304,6 +326,16 @@ export default function CheckinPage({ t }: { t: Translate }): React.ReactElement
       ),
       React.createElement('p', { className: 'mst-tirc__hint' }, t('autoCheckinHint')),
       React.createElement('p', { className: 'mst-tirc__hint' }, t('configureHint')),
+      React.createElement(
+        'div',
+        { className: 'mst-tirc__dangerZone' },
+        React.createElement(
+          'button',
+          { className: 'mst-tirc__btn mst-tirc__btn--danger', onClick: restartDshHost, title: t('restartDshHint') },
+          t('restartDsh'),
+        ),
+        React.createElement('span', { className: 'mst-tirc__hint' }, t('restartDshHint')),
+      ),
     ),
   );
 }

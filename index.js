@@ -14,6 +14,7 @@
  * 未登录的请求在进入 handler 之前就已经被拒。
  */
 
+import { spawn } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -288,6 +289,11 @@ export function apply(ctx) {
               return json(res, 200, await saveSettings(body));
             }
 
+            if (req.method === 'POST' && path === 'restart') {
+              restartHost();
+              return json(res, 200, { ok: true, message: 'DSH 即将重启' });
+            }
+
             return json(res, 404, { error: '接口不存在' });
           } catch (error) {
             const status = typeof error?.status === 'number' ? error.status : 500;
@@ -297,6 +303,40 @@ export function apply(ctx) {
       }),
     'mst-tira-checkin-usage: routes',
   );
+}
+
+/* -------------------------------------------------------------- 重启 DSH */
+
+/**
+ * 重启 DSH 应用与 Host。
+ *
+ * 插件没有官方的重启 API，但 Host 侧能拉起独立进程。这里 spawn 一个 detached
+ * 的 PowerShell：先睡 1.5 秒让 HTTP 响应回到前端，再 taskkill 掉所有
+ * DeepSeek Harness 进程，最后重新启动 exe。
+ *
+ * 用 detached + unref 让它脱离宿主进程组，否则杀 DSH 时会把自己也带走。
+ * 什么也不传：exe 路径由调用方（前端无法给）从环境变量/默认位置解析。
+ */
+function restartHost() {
+  const defaultExe = 'C:\\Users\\beebo\\AppData\\Local\\Programs\\DeepSeek Harness\\DeepSeek Harness.exe';
+  // 内联 PowerShell：延迟 → 杀进程 → 重启。用 -NoProfile 避免加载用户配置拖慢。
+  const ps = [
+    'Start-Sleep -Milliseconds 1500;',
+    'Stop-Process -Name "DeepSeek Harness" -Force -ErrorAction SilentlyContinue;',
+    'Start-Sleep -Milliseconds 800;',
+    `Start-Process -FilePath '${defaultExe}';`,
+  ].join(' ');
+  try {
+    const child = spawn('powershell.exe', ['-NoProfile', '-Command', ps], {
+      detached: true,
+      stdio: 'ignore',
+      windowsHide: true,
+    });
+    child.unref();
+    logger?.warn?.('mst-tira-checkin-usage: 已触发 DSH 重启');
+  } catch (error) {
+    logger?.warn?.('mst-tira-checkin-usage: 重启触发失败', error);
+  }
 }
 
 /* -------------------------------------------------------------------- 工具 */

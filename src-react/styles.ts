@@ -140,6 +140,15 @@ export const CSS = `
 .mst-tirc__switch { display: flex; align-items: center; gap: 10px; cursor: pointer; }
 .mst-tirc__switch input { width: 16px; height: 16px; accent-color: var(--mst-accent); cursor: pointer; }
 .mst-tirc__hint { color: var(--mst-muted); margin-top: 6px; }
+.mst-tirc__dangerZone {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--mst-line);
+}
 .mst-tirc__muted { color: var(--mst-muted); }
 .mst-tirc__result { font-size: 12px; }
 

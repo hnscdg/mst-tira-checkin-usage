@@ -110,6 +110,9 @@ function saveOverrides(overrides) {
 function saveAuthMethod(authMethods) {
   return request("settings", { method: "POST", body: JSON.stringify({ authMethods }) });
 }
+function restartDsh() {
+  return request("restart", { method: "POST" });
+}
 
 // src-react/components.tsx
 var import_react = __toESM(require("react"), 1);
@@ -558,6 +561,18 @@ function CheckinPage({ t }) {
     openedUrls.current[id] = true;
     window.open(url, "_blank", "noopener");
   };
+  const reloadPlugin = () => {
+    window.location.reload();
+  };
+  const restartDshHost = async () => {
+    if (!window.confirm(t("restartDshConfirm"))) return;
+    setError(void 0);
+    try {
+      await restartDsh();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    }
+  };
   import_react2.default.useEffect(() => {
     const running = Object.keys(auth).filter((key) => auth[key]?.status === "running");
     if (running.length === 0) return void 0;
@@ -590,6 +605,11 @@ function CheckinPage({ t }) {
         "div",
         { className: "mst-tirc__actions" },
         import_react2.default.createElement("button", { className: "mst-tirc__btn", onClick: load, disabled: loading }, t("refresh")),
+        import_react2.default.createElement(
+          "button",
+          { className: "mst-tirc__btn", onClick: reloadPlugin, title: t("reloadPluginHint") },
+          t("reloadPlugin")
+        ),
         import_react2.default.createElement(
           "button",
           { className: "mst-tirc__btn mst-tirc__btn--primary", onClick: runAll, disabled: busy !== void 0 || platforms.length === 0 },
@@ -649,7 +669,17 @@ function CheckinPage({ t }) {
         import_react2.default.createElement("span", null, t("autoCheckin"))
       ),
       import_react2.default.createElement("p", { className: "mst-tirc__hint" }, t("autoCheckinHint")),
-      import_react2.default.createElement("p", { className: "mst-tirc__hint" }, t("configureHint"))
+      import_react2.default.createElement("p", { className: "mst-tirc__hint" }, t("configureHint")),
+      import_react2.default.createElement(
+        "div",
+        { className: "mst-tirc__dangerZone" },
+        import_react2.default.createElement(
+          "button",
+          { className: "mst-tirc__btn mst-tirc__btn--danger", onClick: restartDshHost, title: t("restartDshHint") },
+          t("restartDsh")
+        ),
+        import_react2.default.createElement("span", { className: "mst-tirc__hint" }, t("restartDshHint"))
+      )
     )
   );
 }
@@ -745,6 +775,11 @@ var zh = {
   title: "\u7B7E\u5230\u4E0E\u7528\u91CF",
   subtitle: "\u7EDF\u4E00\u7B7E\u5230\u3001\u67E5\u770B\u79EF\u5206\u3001\u76F4\u63A5\u4F7F\u7528\u5404\u5E73\u53F0\u6A21\u578B",
   refresh: "\u5237\u65B0",
+  reloadPlugin: "\u91CD\u65B0\u52A0\u8F7D\u63D2\u4EF6",
+  reloadPluginHint: "\u91CD\u65B0\u8F7D\u5165\u63D2\u4EF6\u754C\u9762\uFF0C\u5E94\u7528\u6700\u65B0\u4EE3\u7801\uFF08\u5BBF\u4E3B index.js \u7684\u6539\u52A8\u4ECD\u9700\u91CD\u542F DSH\uFF09",
+  restartDsh: "\u91CD\u542F DSH",
+  restartDshHint: "\u91CD\u542F\u5E94\u7528\u4E0E Host\uFF0C\u8BA9\u5BBF\u4E3B\u4EE3\u7801\u6539\u52A8\u751F\u6548\u3002\u4F1A\u4E2D\u65AD\u5F53\u524D\u6240\u6709\u4F1A\u8BDD\uFF0C\u9700\u4E8C\u6B21\u786E\u8BA4\u3002",
+  restartDshConfirm: "\u786E\u5B9A\u91CD\u542F DSH\uFF1F\u5F53\u524D\u6240\u6709\u4F1A\u8BDD\u548C\u4EFB\u52A1\u4F1A\u88AB\u4E2D\u65AD\uFF0C\u7A0D\u540E\u81EA\u52A8\u91CD\u65B0\u6253\u5F00\u3002",
   checkinAll: "\u4E00\u952E\u5168\u7B7E",
   checkin: "\u7B7E\u5230",
   checking: "\u6267\u884C\u4E2D\u2026",
@@ -807,6 +842,11 @@ var en = {
   title: "Check-in & Usage",
   subtitle: "One place to check in, watch credits and use each platform model",
   refresh: "Refresh",
+  reloadPlugin: "Reload plugin",
+  reloadPluginHint: "Reload the plugin UI to apply the latest code (Host index.js changes still need a DSH restart)",
+  restartDsh: "Restart DSH",
+  restartDshHint: "Restart the app and Host to apply Host code changes. Interrupts all sessions; needs confirmation.",
+  restartDshConfirm: "Restart DSH? All current sessions and tasks will be interrupted; it reopens automatically.",
   checkinAll: "Check in all",
   checkin: "Check in",
   checking: "Running\u2026",
@@ -1007,6 +1047,15 @@ var CSS = `
 .mst-tirc__switch { display: flex; align-items: center; gap: 10px; cursor: pointer; }
 .mst-tirc__switch input { width: 16px; height: 16px; accent-color: var(--mst-accent); cursor: pointer; }
 .mst-tirc__hint { color: var(--mst-muted); margin-top: 6px; }
+.mst-tirc__dangerZone {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--mst-line);
+}
 .mst-tirc__muted { color: var(--mst-muted); }
 .mst-tirc__result { font-size: 12px; }
 

@@ -6,6 +6,21 @@
 
 ### 新增
 
+- **商汤小浣熊模型接入**：对话端点 `/api/web/llm/v2/chat/completions` 为 OpenAI 兼容格式，
+  2026-12-19 实测三个模型均返回标准 `chat.completion`：GLM-5.3 Flash（`sn-glm-5-3-flash`）、
+  小浣熊 Agent（`raccoon-090dd3`）、DeepSeek V4.1 Flash（`sn-deepseek-v4-1-flash-1017`）。
+  上游无模型目录接口（404），改由内置 `XHX_MODELS` 提供；注册进 provider 目录与模型发现。
+  原先「协议未验证、本轮不接入」的判断据此推翻。
+
+- **「重新加载插件」按钮**：签到与用量页面顶部新增按钮，点击走 DSH 前端标准整页重载
+  （`location.reload()`，与宿主 `reloadPage` 一致），用于应用最新的 client.js。宿主 index.js
+  的改动仍需重启 DSH，按钮 title 已说明。
+
+- **「重启 DSH」按钮**：设置区新增重启按钮（带二次确认），点后调 Host 路由 `POST /mst-tira/restart`。
+  Host 侧 spawn 一个 detached PowerShell：延迟 1.5 秒让响应返回，`Stop-Process` 掉所有
+  `DeepSeek Harness` 进程，再 `Start-Process` 重新拉起 exe。用于让宿主 lib/ 改动生效——
+  这是前端「重新加载插件」按钮做不到的（那个只重载 client.js）。
+
 - **商汤小浣熊（RaccoonWork）平台接入**：积分余额（`/api/web/points/v1/balance`）与流水
   （`/api/web/points/v2/bills`）查询；「签到」= 登录心跳
   （`/api/web/auth/v1/devices_current_heartbeat`）确认每日额度到账并续期 7 天。
@@ -16,11 +31,21 @@
 
 ### 修复
 
+- **Trae 4011 归因纠正（实测复核）**：13 个 function（`solo_work_remote` / `solo_work_lite` /
+  `solo_agent` / `solo_agent_remote` / `chat_v3` / `solo_coder` / `chat` / `code_chat` /
+  `doc_chat` / `web_chat` / `inline_chat` / `solo_work` 等）在同一令牌下全部返回
+  `4011 exceeded the rate limit`，间隔 20 秒与跨 1 小时复测不变；用 `ExchangeToken` 换新令牌后
+  结果相同；`dsh-connect-trae` 状态文件里的 `userId` 与本机相同、用的是同一批端点。结论是
+  **账号级 SOLO 通道限流**，与「通道选错」「令牌陈旧」「客户端已改 v5」无关。`classifyTraeError`
+  据此改写提示，通道顺序与默认 function 对齐 `dsh-connect-trae`（`solo_work_lite`），并新增
+  `1001` 鉴权失败的单独归类。README 增加完整证据链（含 `create_agent_task` 因提示词模板加密
+  而不可复现的记录）。
+
 - **Trae 模型一直提示「重试中/限流」**：默认通道改为客户端实际在用的 `solo_agent_remote`；
   上游 `4011` 不再伪装成 HTTP 429 自动重试（也不再有 30 秒自我冷却），改为明确的
-  「上游限流」提示；`1005` 标为套餐限制（带 plan 号），`4001` 标为参数错误。
-  客户端 2.3.119685 已改用 `/api/agent/v5/generate`，旧版 `llm_utils_chat` 通道的
-  v5 接入尚未完成，插件不把未验证协议冒充可用。
+   「上游限流」提示；`1005` 标为套餐限制（带 plan 号），`4001` 标为参数错误。
+  （2026-12-19 复核：当时「客户端已改用 `/api/agent/v5/generate`、旧通道被限流」的推断不成立，
+  `4011` 是账号级限流，详见上方最新一条与 README 的实证小节。）
 
 ### 移除
 
