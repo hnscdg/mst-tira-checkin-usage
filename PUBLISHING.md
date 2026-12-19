@@ -20,10 +20,10 @@ DSH CLI 没有 `dsh plugin publish`。市场的唯一上架动作是：**向列�
 | 市场卡片图标 | ✅ `assets/icon-180.png`（SVG 会被拒） |
 | 收录条目 YAML | ✅ `docs/market/entry.yml`，已用市场自己的校验逻辑本地预检通过 |
 | 仓库 topic `dsh-plugin` | ✅ 已设置 |
-| 发布提交与标签 | ✅ `fb6d52c`（release: 0.3.0）+ 附注标签 `v0.3.0`，2026-12-19 09:18 UTC 推送 |
-| `docs/market/index-entry.json` | ✅ `publishTimestamp` 已填（1797671886580，2026-12-19 09:18 UTC） |
-| 市场 PR | 🟡 已开且**非草稿**：<https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/24392>；条目 YAML 已于 2026-12-19 推 `1fae203` 更新为当前文案（去掉 Tabbit、补商汤小浣熊）。**0.3.1 又移除了商汤小浣熊通道（官方回封账号），`docs/market/entry.yml` 已同步删改，需再推一次分支更新 PR 文案**；CI 在维护者队列里排队；「仓库年龄」一项要满 1 天（2026-12-19 12:10 UTC / 北京时间 20:10）才会通过，gate 说明写的是自动重跑，不需要关 PR 或重提 |
-| npm publish | ✅ 已发布 `mst-tira-checkin-usage@0.3.0`（2026-12-19 09:41 UTC，38 个文件 / 434.9 kB，`dist-tags.latest` = `0.3.0`）。另有 npm 分阶段发布留下的占位版本 `0.0.0-stage`（`stub: true`，不含插件代码），待带 2FA 时 `npm deprecate` 标记掉，纯属清理，不影响安装 |
+| 发布提交与标签 | ✅ `8bb8598`（release: 0.3.1）+ 附注标签 `v0.3.1`，2026-12-19 14:13 UTC 推送 |
+| `docs/market/index-entry.json` | ✅ `publishTimestamp` 已填（1797671886580，0.3.0 发布时点）；0.3.1 未改索引中的版本条目（git 来源走 GitHub main） |
+| 市场 PR | 🟡 已开且**非草稿**：<https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/24392>；条目 YAML 已于 2026-12-19 推 `ee757ef5`（`chore: drop Sensetime Xiaohuanxiong ... (0.3.1)`）——文案去掉商汤小浣熊。CI 在维护者队列里排队（`check` queued）；「仓库年龄」一项要满 1 天（2026-12-19 12:10 UTC / 北京时间 20:10），gate 自动重跑，不需要关 PR 或重提 |
+| npm publish | ✅ 已发布 `mst-tira-checkin-usage@0.3.1`（2026-12-19 14:18 UTC，37 个文件 / 417.3 kB，`dist-tags.latest` = `0.3.1`，integrity `sha512-1b50RBtH8F7Dj…`）。0.3.0 已于 09:41 UTC 发布。另有 npm 分阶段发布留下的占位版本 `0.0.0-stage`（`stub: true`，不含插件代码），待带 2FA 时 `npm deprecate` 标记掉，纯属清理，不影响安装 |
 
 ## CI 会依次检查的 4 项
 
