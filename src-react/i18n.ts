@@ -43,7 +43,7 @@ export const zh = {
   checkinSupported: '支持签到',
   modelSupported: '可接入模型',
   autoCheckin: '自动签到',
-  autoCheckinHint: '默认关闭。开启后每天在随机时段执行一次，避免零点拥挤。',
+  autoCheckinHint: '默认关闭。开启后每 8 小时检查一次，当天签完就不再请求上游。',
   loading: '读取中…',
   empty: '还没有配置任何平台',
   errorTitle: '读取失败',
@@ -64,6 +64,9 @@ export const zh = {
   rowDevice: '设备今日已用完',
   rowDisabled: '该平台不支持签到',
   rowFailed: '失败',
+  rowRestricted: '账号受限',
+  restrictionUntil: '预计解除',
+  restrictionHint: '上游判定为异常调用（例如小浣熊 200109），已暂停请求；到期后自动恢复。期间反复重试或换设备登录只会延长限制。',
 };
 
 export const en = {
@@ -111,7 +114,7 @@ export const en = {
   checkinSupported: 'Check-in supported',
   modelSupported: 'Model access',
   autoCheckin: 'Automatic check-in',
-  autoCheckinHint: 'Off by default. When on, runs once a day at a random minute to avoid the midnight crowd.',
+  autoCheckinHint: 'Off by default. When on, checks every 8 hours and stops calling upstream once today is done.',
   loading: 'Loading…',
   empty: 'No platform configured yet',
   errorTitle: 'Failed to load',
@@ -132,4 +135,7 @@ export const en = {
   rowDevice: 'Device quota used for today',
   rowDisabled: 'This platform has no check-in',
   rowFailed: 'Failed',
+  rowRestricted: 'Account restricted',
+  restrictionUntil: 'lifts around',
+  restrictionHint: 'The upstream flagged this as abnormal traffic (e.g. Xiaohuanxiong 200109). Requests are paused until it lifts; retrying or switching devices only makes it worse.',
 };

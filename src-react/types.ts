@@ -80,6 +80,8 @@ export interface PlatformRow {
   authMethods: AuthMethods;
   status: 'ready' | 'unconfigured';
   credential: CredentialState;
+  /** 上游风控冷却：有值时签到/积分请求全部暂停，直到 until。 */
+  restriction?: { until: number; message?: string };
   checkin?: CheckinState;
   usage?: UsageState;
 }
@@ -92,7 +94,9 @@ export interface SummaryResponse {
 export interface CheckinRow {
   accountId: string;
   accountName: string;
-  status: 'claimed' | 'already' | 'device-already' | 'disabled' | 'failed';
+  status: 'claimed' | 'already' | 'device-already' | 'disabled' | 'restricted' | 'failed';
+  /** status 为 restricted 时，预计解禁的时间戳（毫秒）。 */
+  restrictedUntil?: number;
   credit?: number;
   message?: string;
 }

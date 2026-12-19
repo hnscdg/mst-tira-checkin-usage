@@ -30,6 +30,16 @@ import { readProgress, writeProgress } from './lib/store.mjs';
 const ROUTE_PREFIX = '/mst-tira';
 const DEFAULT_SETTINGS = { autoCheckin: false, autoCheckinMinuteOfDay: 9 * 60, overrides: {}, authMethods: {} };
 
+/**
+ * 自动签到的检查间隔：8 小时。
+ *
+ * 原来是 5 分钟一次。上游（尤其网页版私有接口）把频繁轮询当成异常调用，
+ * 商汤小浣熊会直接回 `200109` 把账号临时停用，所以拉长到 8 小时：
+ * 一天仍有三次机会，足够覆盖「今天还没签」和一次重试，
+ * 又不会让一个闲置的面板整天打上游。
+ */
+const AUTO_CHECKIN_INTERVAL_MS = 8 * 60 * 60 * 1000;
+
 export const inject = ['webServer'];
 
 export function apply(ctx) {
@@ -89,6 +99,8 @@ export function apply(ctx) {
     authorization: () => service('authorization'),
     logger,
     qingyanCreditLabels: async () => (qingyanRates === undefined ? {} : qingyanRates.labelMap()),
+    // 上游风控冷却（如小浣熊 200109）存在这里，重启后仍然生效。
+    dshHome,
   });
 
   qingyanRates = createQingyanRateManager({
@@ -197,8 +209,8 @@ export function apply(ctx) {
 
   /* ---------------------------------------------------------------- 签到循环 */
 
-  // 每 5 分钟醒一次就够了：引擎自己判断「今天跑没跑」「到没到退避时间」，
-  // 醒得比这更频繁只会白白读一次进度文件。
+  // 每 8 小时醒一次：引擎自己判断「今天跑没跑」「到没到退避时间」。
+  // 拉长间隔是为了不把上游风控喂饱 —— 见 AUTO_CHECKIN_INTERVAL_MS 的说明。
   const engine = createAutoCheckin({
     enabled: () => false, // 由 settings 决定，见下方 tick
     now: () => Date.now(),
@@ -214,7 +226,7 @@ export function apply(ctx) {
       if (settings.autoCheckin !== true) return;
       // 用引擎同一套判定，避免自动和手动两条路径行为不一致。
       await engine.tick();
-    }, 5 * 60 * 1000);
+    }, AUTO_CHECKIN_INTERVAL_MS);
     return () => {
       clearInterval(timer);
       engine.stop();
@@ -287,7 +299,11 @@ export function apply(ctx) {
 
             if (req.method === 'POST' && path === 'settings') {
               const body = await readJson(req);
-              return json(res, 200, await saveSettings(body));
+              const before = await loadSettings();
+              const saved = await saveSettings(body);
+              // 刚打开自动签到时立刻跑一次：签到间隔是 8 小时，否则要等到下一轮才首签。
+              if (before.autoCheckin !== true && saved.autoCheckin === true) void engine.tick();
+              return json(res, 200, saved);
             }
 
             if (req.method === 'POST' && path === 'restart') {

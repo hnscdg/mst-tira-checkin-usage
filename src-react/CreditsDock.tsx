@@ -5,6 +5,14 @@ import type { PlatformRow, SummaryResponse } from './types';
 
 type Translate = (key: string) => string;
 
+/**
+ * 积分读数刷新间隔：8 小时。
+ *
+ * 原来 5 分钟一次 —— 和自动签到叠在一起，一天几百次请求，正是上游判定
+ * 「异常调用」的典型形状（小浣熊直接回 200109 停用账号）。
+ */
+const REFRESH_MS = 8 * 60 * 60 * 1000;
+
 /** modelSelection 投影的 localStorage 形状：当前选中的 next 优先于 lastUsed。 */
 interface ModelSelectionProjection {
   next?: { provider?: string };
@@ -49,11 +57,14 @@ export default function CreditsDock({
 }): React.ReactElement | null {
   const [summary, setSummary] = React.useState<SummaryResponse>();
   const [failed, setFailed] = React.useState(false);
+  /** 上次发起读取的时间：窗口聚焦时只在超间隔后才重拉，免得切窗口把间隔抹平。 */
+  const loadedAt = React.useRef(0);
 
   React.useEffect(() => {
     let alive = true;
     const controller = new AbortController();
     const load = async () => {
+      loadedAt.current = Date.now();
       try {
         const next = await fetchSummary(controller.signal);
         if (!alive) return;
@@ -63,15 +74,17 @@ export default function CreditsDock({
         if (alive && !controller.signal.aborted) setFailed(true);
       }
     };
+    const loadIfStale = () => {
+      if (Date.now() - loadedAt.current >= REFRESH_MS) void load();
+    };
     void load();
-    const timer = window.setInterval(() => void load(), 300_000);
-    const onFocus = () => void load();
-    window.addEventListener('focus', onFocus);
+    const timer = window.setInterval(() => void load(), REFRESH_MS);
+    window.addEventListener('focus', loadIfStale);
     return () => {
       alive = false;
       controller.abort();
       window.clearInterval(timer);
-      window.removeEventListener('focus', onFocus);
+      window.removeEventListener('focus', loadIfStale);
     };
   }, []);
 

@@ -135,11 +135,17 @@ function rowResultLabel(status, t) {
   if (status === "already") return t("rowAlready");
   if (status === "device-already") return t("rowDevice");
   if (status === "disabled") return t("rowDisabled");
+  if (status === "restricted") return t("rowRestricted");
   return t("rowFailed");
 }
 function formatNumber(value) {
   if (value === void 0 || !Number.isFinite(value)) return "\u2014";
   return Math.round(value).toLocaleString("en-US");
+}
+function unlockTime(until) {
+  const date = new Date(until);
+  const pad = (value) => value < 10 ? `0${value}` : String(value);
+  return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 function quotaNoteOf(quota, t) {
   if (quota === void 0) return void 0;
@@ -241,8 +247,10 @@ function PlatformRowView({
       { className: "mst-tirc__tags" },
       import_react.default.createElement(Tag, { tone: row.status === "ready" ? "ok" : "warn" }, row.status === "ready" ? t("statusReady") : t("statusUnconfigured")),
       row.checkinSupported ? import_react.default.createElement(Tag, { tone: checkedIn ? "ok" : void 0 }, checkedIn ? t("checkedIn") : t("notCheckedIn")) : null,
+      // 风控冷却单独一个徽标：写明几点恢复，别让用户以为再点一次就能好。
+      row.restriction !== void 0 ? import_react.default.createElement(Tag, { tone: "warn" }, `${t("rowRestricted")} \xB7 ${t("restrictionUntil")} ${unlockTime(row.restriction.until)}`) : null,
       // 状态徽标已经写了「今日已签」时，结果同样是「already」就不再重复一个。
-      lastResult !== void 0 && !(lastResult.status === "already" && checkedIn) ? import_react.default.createElement(Tag, { tone: lastResult.status === "claimed" ? "ok" : "warn" }, rowResultLabel(lastResult.status, t)) : null,
+      lastResult !== void 0 && lastResult.status !== "restricted" && !(lastResult.status === "already" && checkedIn) ? import_react.default.createElement(Tag, { tone: lastResult.status === "claimed" ? "ok" : "warn" }, rowResultLabel(lastResult.status, t)) : null,
       // 平台名旁边已经写了「需填地址」，这里就不再重复一个徽标。
       !row.modelSupported && row.verified ? import_react.default.createElement(Tag, { tone: "warn" }, t("needsEndpoint")) : null,
       // 上游要求客户端签名这类「插件做不到」的情况，明确标出来，不留空白。
@@ -255,6 +263,7 @@ function PlatformRowView({
       notes.map((note, index) => import_react.default.createElement("span", { key: index, className: "mst-tirc__note" }, note))
     ) : null,
     row.checkinSupported === false && row.checkinUnavailableReason !== void 0 ? import_react.default.createElement("p", { className: "mst-tirc__notes mst-tirc__muted" }, row.checkinUnavailableReason) : null,
+    row.restriction !== void 0 ? import_react.default.createElement("p", { className: "mst-tirc__notes mst-tirc__muted" }, t("restrictionHint")) : null,
     lastResult?.message !== void 0 && lastResult.status !== "claimed" ? import_react.default.createElement("p", { className: "mst-tirc__result mst-tirc__muted" }, lastResult.message) : null,
     auth !== void 0 && auth.status !== "idle" ? import_react.default.createElement(
       "div",
@@ -312,7 +321,7 @@ function PlatformRowView({
       !editing ? import_react.default.createElement(
         "div",
         { className: "mst-tirc__rowActions" },
-        row.checkinSupported && row.status === "ready" ? import_react.default.createElement(
+        row.checkinSupported && row.status === "ready" && row.restriction === void 0 ? import_react.default.createElement(
           "button",
           { className: "mst-tirc__btn mst-tirc__btn--sm mst-tirc__btn--primary", onClick: onCheckin, disabled: busy },
           busy ? t("checking") : t("checkin")
@@ -686,6 +695,7 @@ function CheckinPage({ t }) {
 
 // src-react/CreditsDock.tsx
 var import_react3 = __toESM(require("react"), 1);
+var REFRESH_MS = 8 * 60 * 60 * 1e3;
 function creditsOf(row) {
   const value = row.usage?.total ?? row.checkin?.credits;
   return typeof value === "number" && Number.isFinite(value) ? value : void 0;
@@ -708,10 +718,12 @@ function CreditsDock({
 }) {
   const [summary, setSummary] = import_react3.default.useState();
   const [failed, setFailed] = import_react3.default.useState(false);
+  const loadedAt = import_react3.default.useRef(0);
   import_react3.default.useEffect(() => {
     let alive = true;
     const controller = new AbortController();
     const load = async () => {
+      loadedAt.current = Date.now();
       try {
         const next = await fetchSummary(controller.signal);
         if (!alive) return;
@@ -721,15 +733,17 @@ function CreditsDock({
         if (alive && !controller.signal.aborted) setFailed(true);
       }
     };
+    const loadIfStale = () => {
+      if (Date.now() - loadedAt.current >= REFRESH_MS) void load();
+    };
     void load();
-    const timer = window.setInterval(() => void load(), 3e5);
-    const onFocus = () => void load();
-    window.addEventListener("focus", onFocus);
+    const timer = window.setInterval(() => void load(), REFRESH_MS);
+    window.addEventListener("focus", loadIfStale);
     return () => {
       alive = false;
       controller.abort();
       window.clearInterval(timer);
-      window.removeEventListener("focus", onFocus);
+      window.removeEventListener("focus", loadIfStale);
     };
   }, []);
   const raw = useProjection?.("modelSelection");
@@ -815,7 +829,7 @@ var zh = {
   checkinSupported: "\u652F\u6301\u7B7E\u5230",
   modelSupported: "\u53EF\u63A5\u5165\u6A21\u578B",
   autoCheckin: "\u81EA\u52A8\u7B7E\u5230",
-  autoCheckinHint: "\u9ED8\u8BA4\u5173\u95ED\u3002\u5F00\u542F\u540E\u6BCF\u5929\u5728\u968F\u673A\u65F6\u6BB5\u6267\u884C\u4E00\u6B21\uFF0C\u907F\u514D\u96F6\u70B9\u62E5\u6324\u3002",
+  autoCheckinHint: "\u9ED8\u8BA4\u5173\u95ED\u3002\u5F00\u542F\u540E\u6BCF 8 \u5C0F\u65F6\u68C0\u67E5\u4E00\u6B21\uFF0C\u5F53\u5929\u7B7E\u5B8C\u5C31\u4E0D\u518D\u8BF7\u6C42\u4E0A\u6E38\u3002",
   loading: "\u8BFB\u53D6\u4E2D\u2026",
   empty: "\u8FD8\u6CA1\u6709\u914D\u7F6E\u4EFB\u4F55\u5E73\u53F0",
   errorTitle: "\u8BFB\u53D6\u5931\u8D25",
@@ -835,7 +849,10 @@ var zh = {
   rowAlready: "\u4ECA\u65E5\u5DF2\u7B7E",
   rowDevice: "\u8BBE\u5907\u4ECA\u65E5\u5DF2\u7528\u5B8C",
   rowDisabled: "\u8BE5\u5E73\u53F0\u4E0D\u652F\u6301\u7B7E\u5230",
-  rowFailed: "\u5931\u8D25"
+  rowFailed: "\u5931\u8D25",
+  rowRestricted: "\u8D26\u53F7\u53D7\u9650",
+  restrictionUntil: "\u9884\u8BA1\u89E3\u9664",
+  restrictionHint: "\u4E0A\u6E38\u5224\u5B9A\u4E3A\u5F02\u5E38\u8C03\u7528\uFF08\u4F8B\u5982\u5C0F\u6D63\u718A 200109\uFF09\uFF0C\u5DF2\u6682\u505C\u8BF7\u6C42\uFF1B\u5230\u671F\u540E\u81EA\u52A8\u6062\u590D\u3002\u671F\u95F4\u53CD\u590D\u91CD\u8BD5\u6216\u6362\u8BBE\u5907\u767B\u5F55\u53EA\u4F1A\u5EF6\u957F\u9650\u5236\u3002"
 };
 var en = {
   panel: "Check-in & Usage",
@@ -882,7 +899,7 @@ var en = {
   checkinSupported: "Check-in supported",
   modelSupported: "Model access",
   autoCheckin: "Automatic check-in",
-  autoCheckinHint: "Off by default. When on, runs once a day at a random minute to avoid the midnight crowd.",
+  autoCheckinHint: "Off by default. When on, checks every 8 hours and stops calling upstream once today is done.",
   loading: "Loading\u2026",
   empty: "No platform configured yet",
   errorTitle: "Failed to load",
@@ -902,7 +919,10 @@ var en = {
   rowAlready: "Already checked in",
   rowDevice: "Device quota used for today",
   rowDisabled: "This platform has no check-in",
-  rowFailed: "Failed"
+  rowFailed: "Failed",
+  rowRestricted: "Account restricted",
+  restrictionUntil: "lifts around",
+  restrictionHint: "The upstream flagged this as abnormal traffic (e.g. Xiaohuanxiong 200109). Requests are paused until it lifts; retrying or switching devices only makes it worse."
 };
 
 // src-react/styles.ts

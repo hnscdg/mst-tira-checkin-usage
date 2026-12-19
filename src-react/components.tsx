@@ -35,6 +35,7 @@ function rowResultLabel(status: CheckinRow['status'], t: Translate): string {
   if (status === 'already') return t('rowAlready');
   if (status === 'device-already') return t('rowDevice');
   if (status === 'disabled') return t('rowDisabled');
+  if (status === 'restricted') return t('rowRestricted');
   return t('rowFailed');
 }
 
@@ -42,6 +43,13 @@ function rowResultLabel(status: CheckinRow['status'], t: Translate): string {
 function formatNumber(value?: number): string {
   if (value === undefined || !Number.isFinite(value)) return '—';
   return Math.round(value).toLocaleString('en-US');
+}
+
+/** 解禁时间只到分钟：面板不需要秒级精度。 */
+function unlockTime(until: number): string {
+  const date = new Date(until);
+  const pad = (value: number) => (value < 10 ? `0${value}` : String(value));
+  return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
 /** 套餐额度明细：剩余 / 总额，末尾标出是哪个窗口。 */
@@ -188,8 +196,12 @@ export function PlatformRowView({
       row.checkinSupported
         ? React.createElement(Tag, { tone: checkedIn ? 'ok' : undefined }, checkedIn ? t('checkedIn') : t('notCheckedIn'))
         : null,
+      // 风控冷却单独一个徽标：写明几点恢复，别让用户以为再点一次就能好。
+      row.restriction !== undefined
+        ? React.createElement(Tag, { tone: 'warn' }, `${t('rowRestricted')} · ${t('restrictionUntil')} ${unlockTime(row.restriction.until)}`)
+        : null,
       // 状态徽标已经写了「今日已签」时，结果同样是「already」就不再重复一个。
-      lastResult !== undefined && !(lastResult.status === 'already' && checkedIn)
+      lastResult !== undefined && lastResult.status !== 'restricted' && !(lastResult.status === 'already' && checkedIn)
         ? React.createElement(Tag, { tone: lastResult.status === 'claimed' ? 'ok' : 'warn' }, rowResultLabel(lastResult.status, t))
         : null,
       // 平台名旁边已经写了「需填地址」，这里就不再重复一个徽标。
@@ -209,6 +221,9 @@ export function PlatformRowView({
       : null,
     row.checkinSupported === false && row.checkinUnavailableReason !== undefined
       ? React.createElement('p', { className: 'mst-tirc__notes mst-tirc__muted' }, row.checkinUnavailableReason)
+      : null,
+    row.restriction !== undefined
+      ? React.createElement('p', { className: 'mst-tirc__notes mst-tirc__muted' }, t('restrictionHint'))
       : null,
     lastResult?.message !== undefined && lastResult.status !== 'claimed'
       ? React.createElement('p', { className: 'mst-tirc__result mst-tirc__muted' }, lastResult.message)
@@ -280,7 +295,7 @@ export function PlatformRowView({
         ? React.createElement(
             'div',
             { className: 'mst-tirc__rowActions' },
-            row.checkinSupported && row.status === 'ready'
+            row.checkinSupported && row.status === 'ready' && row.restriction === undefined
               ? React.createElement(
                   'button',
                   { className: 'mst-tirc__btn mst-tirc__btn--sm mst-tirc__btn--primary', onClick: onCheckin, disabled: busy },
