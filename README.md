@@ -1,6 +1,6 @@
 # mst-tira-checkin-usage
 
-DSH 侧栏插件：**一个面板里完成各平台的每日签到、积分查看，以及直接选用它们的模型**。
+DSH 侧栏插件：**一个面板里查看各平台的签到与积分，并选用已接入平台的模型**。
 
 支持平台：Trae、WorkBuddy、MiniMax Code、TeleAgent、DuMate、AutoClaw、智谱清言、商汤小浣熊。
 
@@ -14,39 +14,45 @@ dsh plugin --profile web add github:hnscdg/mst-tira-checkin-usage
 dsh plugin --profile web add mst-tira-checkin-usage
 ```
 
-装好后侧栏出现「签到与用量」面板，输入框下方常驻显示积分总额。
+装好后侧栏出现「签到与用量」面板；输入框下方显示当前所选模型所属平台的积分（无可用余额时不显示）。
 
 > 签到只领取**你自己账号已有的权益**，不绕过计费，也不提供免费额度。
+
+### 面板中的两个按钮
+
+面板顶部有**「重新加载插件」**按钮：重载 `client.js`（与宿主 `reloadPage` 一致），前端改动即刻生效。
+设置区还有**「重启 DSH」**按钮：带二次确认，点击后调宿主路由 `POST /mst-tira/restart`，
+重启整个 DSH 应用，用于让 `lib/` 与 `index.js` 的宿主端改动生效。
 
 ## 三个能力
 
 | 能力 | 说明 |
 | --- | --- |
-| 签到 | 每个平台一个适配器；默认手动触发，「一键全签」逐个串行执行 |
+| 签到 | 平台分别适配；默认手动触发，「一键全签」逐个串行执行。AutoClaw 签到需在其客户端完成 |
 | 用量 | 只读查询积分与今日领取状态，刷新不影响上游计费 |
-| 模型 | 每个平台注册成 DSH 的模型 provider，直接在模型选择器里选用 |
+| 模型 | 已接入模型的平台注册成 DSH 的模型 provider，可在模型选择器里选用；DuMate、AutoClaw 尚未接入对话 |
 
 ## 平台默认配置
 
-每个平台都预填了能查到的真实地址，打开「配置」就能看到并修改：
+能查到真实地址的平台都已预填，打开「配置」就能看到并修改；DuMate / AutoClaw 的对话地址留空待填：
 
 | 平台 | 对话地址 | 模型目录 | 默认获取方式 |
 | --- | --- | --- | --- |
-| Trae | 需填 | 需填 | 本地客户端 |
-| WorkBuddy | 需填 | 需填 | 本地客户端 |
-| MiniMax Code | `api.minimax.chat/v1/text/chatcompletion_v2` | `api.minimax.chat/v1/models` | 本地客户端（登录态读 `~/.minimax/auth`） → 浏览器授权 |
+| Trae | `trae-api-cn.mchost.guru/api/agent/v3/llm_utils_chat` | `trae-api-cn.mchost.guru/api/ide/v1/get_detail_param` | 本地客户端 |
+| WorkBuddy | `copilot.tencent.com/v2/chat/completions` | `copilot.tencent.com/v3/config` | 复用 `dsh-connect-workbuddy` 的本地凭据库 → 浏览器授权 |
+| MiniMax Code | `api.minimax.chat/v1/text/chatcompletion_v2` | `code.minimax.cn/minimax-cloud/api/v1/config?client=desktop` | 本地客户端（登录态读 `~/.minimax/auth`） → 浏览器授权 |
 | 智谱清言 | `chatglm.cn/chatglm/backend-api/assistant/stream`（网页版私有协议） | 插件内置（上游无目录接口） | 本地客户端（读客户端 cookie） |
 | TeleAgent | `agent.teleai.com.cn/superCowork/sapi/api/v1/chat/completions`（v1 签名） | 插件内置（上游无目录接口） | 星辰桌面客户端（登录态自解）→ 凭据库 → 浏览器授权 |
 | DuMate | 需填（积分与签到已接 BCE 控制台；模型接入在下一阶段） | 需填 | 本地客户端（读客户端 cookie） → 浏览器授权 |
 | AutoClaw | 需填（本地 Agent 消费模型，不对外提供接口；可指向 Z.ai 兼容地址） | 需填 | 本地客户端（自动解 safeStorage 凭据） → 浏览器授权 |
 | 商汤小浣熊 | `xiaohuanxiong.com/api/web/llm/v2/chat/completions`（OpenAI 兼容，已实测） | 插件内置（GLM-5.3 Flash / 小浣熊 Agent / DeepSeek V4.1 Flash） | 浏览器授权（粘贴 `xhx_token`） |
 
-Trae / WorkBuddy / 智谱清言 / TeleAgent 的签到、积分与模型，以及 DuMate 的签到与积分**全部由本插件直接实现**，不依赖其它插件：
+Trae / WorkBuddy / 智谱清言 / TeleAgent 的签到、积分与模型，以及 DuMate 的签到与积分由本插件实现接口逻辑。**WorkBuddy 的本地自动登录复用 `dsh-connect-workbuddy` 写入的凭据库**；也可在面板里手动提供登录态：
 - Trae：从本机客户端 `storage.json` 解密登录态，走 `llm_utils_chat` 私有 SSE 协议。
   本账号的 SOLO 聊天通道目前被上游限流，所有 function 一律 `4011`（实证见下文
   「Trae 为什么发不出消息」）；插件不自动重试，并把 `4011` / `1001` / `1005` 分别报成
   「账号级限流」「鉴权失败」「套餐限制」。签到与模型目录走的是别的接口，不受影响。
-- WorkBuddy：从本机客户端登录文件读取凭据（加密时向桌面端取密钥），走 `/v2/chat/completions`；
+- WorkBuddy：从 `~/.dsh/workbuddy-vault/<region>/<accountId>.json` 读取另一插件保存的登录态，令牌临期时尝试刷新并写回凭据库；对话走 `/v2/chat/completions`；
 - 智谱清言：读清言客户端 cookie 里的登录态，走网页版自己的 `assistant/stream` 私有协议；
 - TeleAgent：直接解星辰桌面客户端落盘的登录态（AES-GCM + DPAPI），走云网关的 **v1 两轮 HMAC 签名**；
 - DuMate：读千帆桌面客户端落盘的会话 cookie（AES-GCM 自解），走 BCE 控制台的积分接口；
@@ -59,7 +65,7 @@ Trae / WorkBuddy / 智谱清言 / TeleAgent 的签到、积分与模型，以及
 - 商汤小浣熊：每日额度 00:00 自动发，「签到」= 登录心跳 + 复查流水；积分走
   `/api/web/points/v1/balance`，流水走 `/api/web/points/v2/bills`（详见下文）。
 
-模型注册为 `mst-trae` / `mst-workbuddy` / `mst-qingyan` / `mst-teleagent`，在「设置 → 模型」里直接选用。
+模型注册为 `mst-trae` / `mst-workbuddy` / `mst-qingyan` / `mst-teleagent` / `mst-xiaohuanxiong`，在「设置 → 模型」里选用。
 
 ## 智谱清言：签到与积分
 
@@ -152,8 +158,8 @@ AgentMore / 群聊 / 伙伴任务，而且按 token 用量算，上游不按模�
 
 实测会在你的清言账号里建一条短会话（用完即删），目前实测本身不扣积分。
 
-输入框下方（`conversation.composer.dock` 槽位）常驻显示**积分总额**，后面跟着各平台的分项余额。
-每 5 分钟或窗口重新获得焦点时静默刷新；没有已配置的平台时不显示。
+输入框下方（`conversation.composer.dock` 槽位）显示**当前所选模型所属平台的积分余额**，而非各平台总额。
+每 5 分钟或窗口重新获得焦点时静默刷新；当前 provider 没有可用积分数据时不显示余额。
 
 ## TeleAgent：模型接入与每日打卡
 
@@ -463,7 +469,16 @@ node scripts/probe-qingyan-checkin.mjs   # 用真实登录态跑一遍清言签�
 
 ## 版本说明
 
-当前版本 **0.2.0**（2026-12-19）：
+当前版本 **0.3.0**（2026-12-19）：
+
+本版新增：
+
+- 新增商汤小浣熊平台：签到（登录心跳）、积分余额与流水，以及三个实测可用的模型
+  （GLM-5.3 Flash / 小浣熊 Agent / DeepSeek V4.1 Flash）；
+- 新增「重新加载插件」与「重启 DSH」按钮：前者重载 client.js，后者让宿主 `lib/` 改动生效；
+- 移除 Tabbit 通道（IM 模型与浏览器环境限制无法在插件内解决）；
+
+沿用 0.2.0 的能力：
 
 - 新增 DuMate 平台（签到、积分）；
 - 新增 MiniMax Code 签到、积分与模型目录（4 个真实模型）；

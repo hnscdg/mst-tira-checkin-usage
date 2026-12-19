@@ -12,7 +12,7 @@ DSH CLI 没有 `dsh plugin publish`。市场的唯一上架动作是：**向列�
 
 | 事项 | 状态 |
 | --- | --- |
-| GitHub 公开仓库 | ✅ 已建并推送完成（`main`，50 个文件） |
+| GitHub 公开仓库 | ✅ 已建并推送完成（`main`，独立仓库根目录即插件根目录） |
 | `package.json` 有 `dsh.bundle` | ✅ `patch: ./cordis.patch.yml` |
 | `cordis.patch.yml` | ✅ |
 | 包名可发 npm | ✅ `mst-tira-checkin-usage`（registry 上未被占用，已移除 `private`） |
@@ -34,20 +34,18 @@ DSH CLI 没有 `dsh plugin publish`。市场的唯一上架动作是：**向列�
 
 ## 步骤
 
-### 1. 首次推送（拆出独立仓库）
+### 1. 推送发布提交
 
-插件目录现在住在内容仓库 `D:/MST/tira/mst-tira-checkin-usage` 下，市场 CI 只扫根包和
-`packages/`、`plugins/`、`apps/` 子包 —— **留在内容仓库里收不进去**，必须拆成独立仓库。
-用 subtree 拆分可以带历史：
+仓库已是独立仓库（根目录即 `package.json`、`index.js`、`lib/`、`src-react/`、`client.js`），
+后续发版直接在当前目录提交并推送即可，**不再需要** subtree 拆分：
 
 ```bash
-cd D:/MST/tira
-git subtree split --prefix=mst-tira-checkin-usage -b publish/mst-tira-checkin-usage
-git remote add github https://github.com/hnscdg/mst-tira-checkin-usage.git
-git push github publish/mst-tira-checkin-usage:main
+git push github main
 ```
 
-推完后仓库根目录就是 `package.json`、`index.js`、`lib/`、`src-react/`、`client.js`。
+> 历史记录：最初插件住在内容仓库 `D:/MST/tira/mst-tira-checkin-usage` 下，
+> 市场 CI 只扫根包和 `packages/`、`plugins/`、`apps/` 子包，故用
+> `git subtree split --prefix=mst-tira-checkin-usage` 拆出了独立仓库。该步骤已完成。
 
 ### 2. 发布 npm（推荐，可跳过）
 
@@ -88,10 +86,11 @@ data/plugins/hnscdg__mst-tira-checkin-usage.yml
 
 - **只声明 `dsh.client`** —— 最常见的拒绝原因。本插件已同时声明 `dsh.bundle`。
 - **描述夸大** —— 描述会逐句对照代码核对，不写「支持所有格式」这类话。
-  条目描述里已明确写出「Trae / WorkBuddy / MiniMax Code 开箱可用，其余平台需填地址」。
+  条目描述只列各平台实际打通的能力与仍需自填地址的部分（DuMate / AutoClaw 的对话地址）。
 - **改了别人的条目** —— 只加自己那一个文件。
 - **手改生成的 README** —— 绝对不要。
-- **纯聚合包** —— 只装别人插件的包不收录。本插件是独立实现（Trae / WorkBuddy 的签到、积分、模型全部自己实现），符合。
+- **纯聚合包** —— 只装别人插件的包不收录。本插件的签到、积分、模型接口逻辑均为自实现；
+  WorkBuddy 的本地登录态复用 `dsh-connect-workbuddy` 写入的凭据库（可选，也可手动粘贴），不属于聚合包。
 - **仓库太新** —— 等满 1 天。
 
 ## 备选：自定义索引源（不占市场名额）
@@ -103,7 +102,8 @@ DSH 0.2.1+ 可以在「插件 → 索引源」里加自建的 format-1 索引源
 
 ## 安全口径
 
-这个插件会读本机桌面客户端（Trae / WorkBuddy / MiniMax Code）已保存的登录态，
+这个插件会读本机桌面客户端（Trae / MiniMax Code / 智谱清言 / TeleAgent / DuMate / AutoClaw）
+已保存的登录态、`dsh-connect-workbuddy` 的本地凭据库，以及面板里手动粘贴的令牌，
 并在 DSH 里注册模型 provider。市场有 capability 扫描（fs-read / network / env 等）
 和红线机制，所以：
 

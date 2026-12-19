@@ -2,7 +2,7 @@
 
 本文件记录插件的重要变更；版本号遵循语义化版本。
 
-## [未发布]
+## [0.3.0] - 2026-12-19
 
 ### 新增
 
@@ -30,6 +30,10 @@
   避免把未测协议冒充可用。
 
 ### 修复
+
+- **「重启 DSH」不再写死本机路径**：改用 `process.execPath`（须为 `DeepSeek Harness.exe`）或
+  LocalAppData / Program Files 下的默认安装位解析可执行文件；解析不到时返回 501 并提示手动重启，
+  不再「先杀掉 DSH 再启动一个不存在的路径」。
 
 - **Trae 4011 归因纠正（实测复核）**：13 个 function（`solo_work_remote` / `solo_work_lite` /
   `solo_agent` / `solo_agent_remote` / `chat_v3` / `solo_coder` / `chat` / `code_chat` /
