@@ -12,7 +12,6 @@ import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(__dirname, '..');
-const out = path.join(root, 'client.js');
 const srcDir = path.join(root, 'src-react');
 
 const PLUGIN_ID = 'mst-tira-checkin-usage';
@@ -36,7 +35,24 @@ function esbuildBin() {
   return path.join(root, 'node_modules', '.bin', process.platform === 'win32' ? 'esbuild.cmd' : 'esbuild');
 }
 
+/**
+ * 选输出文件：client.js 能写就写它；运行中的 DSH 占用它（EPERM）时退到
+ * client.js.new，重启 DSH 后手工替换（或直接重跑本脚本）。
+ */
+function pickOutput() {
+  const primary = path.join(root, 'client.js');
+  try {
+    const handle = fs.openSync(primary, 'r+');
+    fs.closeSync(handle);
+    return { out: primary, staged: false };
+  } catch {
+    console.warn('client.js 被占用（DSH 正在运行？），构建到 client.js.new；重启 DSH 后替换即可生效');
+    return { out: path.join(root, 'client.js.new'), staged: true };
+  }
+}
+
 function buildOnce() {
+  const { out, staged } = pickOutput();
   const result = spawnSync(
     esbuildBin(),
     [
@@ -56,7 +72,7 @@ function buildOnce() {
   );
   if (result.error) throw result.error;
   if (result.status !== 0) process.exit(result.status || 1);
-  console.log(`Built client.js (${fs.statSync(out).size} bytes) ${new Date().toLocaleTimeString()}`);
+  console.log(`Built ${path.basename(out)} (${fs.statSync(out).size} bytes)${staged ? '（暂存：重启 DSH 后替换 client.js）' : ''}`);
 }
 
 buildOnce();

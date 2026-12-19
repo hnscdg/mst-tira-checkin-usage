@@ -2,6 +2,50 @@
 
 本文件记录插件的重要变更；版本号遵循语义化版本。
 
+## [0.3.1] - 2026-12-19
+
+### 移除
+
+- **移除商汤小浣熊（RaccoonWork）通道**：官方已回封账号，继续接入没有意义。
+  删除平台目录项、`mst-xiaohuanxiong` provider 注册、`lib/platforms/xiaohuanxiong.mjs`
+  平台模块，以及 README / 市场条目文案里的相关说明。注册表里的 restricted 冷却机制
+  保留（它与平台无关，任何平台返回受限错误时仍然生效）。冷却表测试改为只测通用表行为。
+
+### 修复
+
+- **WorkBuddy「一个请求就截断」的第二个根因**：`workbuddy-chat.mjs` 的 `prepareBody`
+  把 DSH 的扁平 tools（`{name, description, parameters}`）**原样**塞进请求体，而上游
+  要 OpenAI 形状（`{type:'function', function:{…}}`）。实测（2026-12-19，真实上游）：
+  扁平形状虽然回 200，但模型行为退化——153 个工具调用块、0 正文、`finish=length`
+  顶满 max_tokens，在 DSH 里就是「说一句然后截断」。declarative / teleagent / trae
+  适配器都做了重映射，唯独 WorkBuddy 漏了。现在按同一口径重映射，adapter-test
+  新增形状断言。此前「正文里的工具标记」修复（gate 传递 + 攒包）保留，两者叠加。
+
+- **WorkBuddy「问一句、一串代码就结束」**：两处一起修。
+  1. `BaseChatAdapter.stream()` 收尾时调用 `finishChunks(state)` 没有传 gate
+     （本次请求声明的工具白名单），长上下文下 hy4flash 把工具调用写成正文标记
+     （`<tool_calls:ID>…`）时无法还原成结构化调用：标记原样当正文、turn 直接
+     completed、工具从未执行。现在基类与清言专用适配器一致地传 gate，命中白名单的
+     标记还原成真实工具调用。
+  2. 只修还原还不够：标记会随 `text-delta` 实时发给用户（DSH 的 BlockAssembler
+     以 `block-end` 的文本为准替换增量，最终消息虽干净，但过程已经闪给用户）。
+     现在声明了工具的请求里，正文先攒包：开头不是 `<` 的部分直接放行，疑似标记的
+     留到流结束统一还原 —— 全程不再泄漏标记。
+  adapter-test 新增基类传 gate + 攒包的回归断言（标记还原、正文剔除、按工具调用
+  收尾、未声明工具不还原）。
+
+### 测试与文档
+
+- `npm run build` 在 `client.js` 被运行中的 DSH 占用（EPERM）时自动构建到
+  `client.js.new` 并提示重启后替换，不再直接失败；
+- **移除「重启 DSH」按钮与整条链路**：按钮从未显示、点击无反应（GUI 服务进程不是
+  「DeepSeek Harness」进程名，按进程名杀不到它），排查后仍不可靠，直接删除：前端
+  `restartDsh` API / 按钮 / i18n 文案，宿主 `POST /mst-tira/restart` 路由与
+  `restartHost()` / `resolveDshExecutable()` 一并移除。宿主代码改动的生效方式改为
+  手动重启 DSH（README 已说明）。
+- adapter-test 移除小浣熊目录/解析/心跳断言，restriction-test 改为只测通用冷却表；
+- README / 市场条目文案移除商汤小浣熊，版本说明改为 0.3.1。
+
 ## [0.3.0] - 2026-12-19
 
 ### 新增

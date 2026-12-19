@@ -14,8 +14,6 @@
  * 未登录的请求在进入 handler 之前就已经被拒。
  */
 
-import { spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -34,7 +32,7 @@ const DEFAULT_SETTINGS = { autoCheckin: false, autoCheckinMinuteOfDay: 9 * 60, o
  * 自动签到的检查间隔：8 小时。
  *
  * 原来是 5 分钟一次。上游（尤其网页版私有接口）把频繁轮询当成异常调用，
- * 商汤小浣熊会直接回 `200109` 把账号临时停用，所以拉长到 8 小时：
+ * 曾有小浣熊直接回 `200109` 把账号临时停用的实证，所以拉长到 8 小时：
  * 一天仍有三次机会，足够覆盖「今天还没签」和一次重试，
  * 又不会让一个闲置的面板整天打上游。
  */
@@ -99,7 +97,7 @@ export function apply(ctx) {
     authorization: () => service('authorization'),
     logger,
     qingyanCreditLabels: async () => (qingyanRates === undefined ? {} : qingyanRates.labelMap()),
-    // 上游风控冷却（如小浣熊 200109）存在这里，重启后仍然生效。
+    // 上游风控冷却（如 restricted 错误码）存在这里，重启后仍然生效。
     dshHome,
   });
 
@@ -306,12 +304,6 @@ export function apply(ctx) {
               return json(res, 200, saved);
             }
 
-            if (req.method === 'POST' && path === 'restart') {
-              const result = restartHost();
-              if (!result.ok) return json(res, 501, { error: result.message });
-              return json(res, 200, { ok: true, message: 'DSH 即将重启' });
-            }
-
             return json(res, 404, { error: '接口不存在' });
           } catch (error) {
             const status = typeof error?.status === 'number' ? error.status : 500;
@@ -321,65 +313,6 @@ export function apply(ctx) {
       }),
     'mst-tira-checkin-usage: routes',
   );
-}
-
-/* -------------------------------------------------------------- 重启 DSH */
-
-/**
- * 找出当前 DSH 的 exe：优先用正在运行的进程自己的路径，
- * 退回 LocalAppData / Program Files 的默认安装位置。找不到就不重启——
- * 先杀进程再启动一个不存在的路径会让 DSH 直接消失。
- */
-function resolveDshExecutable() {
-  const execPath = typeof process.execPath === 'string' ? process.execPath : '';
-  if (/deepseek\s*harness\.exe$/iu.test(execPath) && existsSync(execPath)) return execPath;
-  const candidates = [
-    join(process.env.LOCALAPPDATA ?? '', 'Programs', 'DeepSeek Harness', 'DeepSeek Harness.exe'),
-    join(process.env.ProgramFiles ?? '', 'DeepSeek Harness', 'DeepSeek Harness.exe'),
-    join(process.env['ProgramFiles(x86)'] ?? '', 'DeepSeek Harness', 'DeepSeek Harness.exe'),
-  ];
-  for (const candidate of candidates) {
-    if (existsSync(candidate)) return candidate;
-  }
-  return undefined;
-}
-
-/**
- * 重启 DSH 应用与 Host。
- *
- * 插件没有官方的重启 API，但 Host 侧能拉起独立进程。这里 spawn 一个 detached
- * 的 PowerShell：先睡 1.5 秒让 HTTP 响应回到前端，再 taskkill 掉所有
- * DeepSeek Harness 进程，最后重新启动 exe。
- *
- * 用 detached + unref 让它脱离宿主进程组，否则杀 DSH 时会把自己也带走。
- * 返回 `{ ok: false, message }` 时调用方不应再提示「即将重启」。
- */
-function restartHost() {
-  const exe = resolveDshExecutable();
-  if (exe === undefined) {
-    return { ok: false, message: '找不到 DeepSeek Harness 可执行文件，无法自动重启；请手动重启 DSH。' };
-  }
-  // 内联 PowerShell：延迟 → 杀进程 → 重启。用 -NoProfile 避免加载用户配置拖慢。
-  const quoted = exe.replace(/'/gu, "''");
-  const ps = [
-    'Start-Sleep -Milliseconds 1500;',
-    'Stop-Process -Name "DeepSeek Harness" -Force -ErrorAction SilentlyContinue;',
-    'Start-Sleep -Milliseconds 800;',
-    `Start-Process -FilePath '${quoted}';`,
-  ].join(' ');
-  try {
-    const child = spawn('powershell.exe', ['-NoProfile', '-Command', ps], {
-      detached: true,
-      stdio: 'ignore',
-      windowsHide: true,
-    });
-    child.unref();
-    logger?.warn?.('mst-tira-checkin-usage: 已触发 DSH 重启');
-    return { ok: true };
-  } catch (error) {
-    logger?.warn?.('mst-tira-checkin-usage: 重启触发失败', error);
-    return { ok: false, message: `重启触发失败：${error?.message ?? error}` };
-  }
 }
 
 /* -------------------------------------------------------------------- 工具 */

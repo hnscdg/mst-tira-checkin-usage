@@ -34,14 +34,6 @@ import { creditLabel, ratesAreStale, ratesDay, readRates, writeRates, RATES_FILE
 import { contextPressureBudget } from '../lib/context-limits.mjs';
 import { authMethodsOf, defaultAuthOf, extractTokenFromText, extractTraeLocalToken, parseOpenAiModels, parseTraeUsage, PLATFORMS } from '../lib/platforms/catalog.mjs';
 import { parseAutoclawUsage } from '../lib/platforms/autoclaw.mjs';
-import {
-  claimXhxCheckin,
-  findXhxTodayGrant,
-  parseXhxBalance,
-  parseXhxGrant,
-  resolveXhxCheckinStatus,
-  XHX_MODELS,
-} from '../lib/platforms/xiaohuanxiong.mjs';
 import { minimaxSigningHeaders, parseMinimaxCheckinStatus, parseMinimaxUsage } from '../lib/platforms/minimax.mjs';
 import { parseWorkBuddyCheckinStatus, parseWorkBuddyUsage, workBuddyUsageBody } from '../lib/platforms/workbuddy.mjs';
 import {
@@ -248,51 +240,6 @@ console.log('[5] 平台目录与默认凭据方式');
   check('TeleAgent 指向星辰云网关', /agent\.teleai\.com\.cn/.test(tele.endpoints.chat));
   check('TeleAgent 默认先读本地登录态', defaultAuthOf(tele) === 'local');
   check('TeleAgent 支持签到', tele.checkin !== null);
-
-
-  const xhx = byId('xiaohuanxiong');
-  check('小浣熊积分走余额接口', xhx !== undefined && /points\/v1\/balance/.test(xhx.usage.url));
-  check('小浣熊签到用登录心跳', xhx !== undefined && /devices_current_heartbeat/.test(xhx.checkin.claimUrl));
-  check('小浣熊默认走授权粘贴', xhx !== undefined && defaultAuthOf(xhx) === 'authorize');
-  check(
-    '小浣熊凭据可从 cookie 取 xhx_token',
-    parseXhxGrant('a=1; xhx_token=abc123; b=2')?.token === 'abc123',
-  );
-  check(
-    '小浣熊余额解析字符串积分',
-    parseXhxBalance({ data: { available_points: '1200', enterprise_topup_points: '200' } }).available === 1200,
-  );
-  check('小浣熊模型列表含实测的 GLM-5.3 Flash', XHX_MODELS.some((model) => model.id === 'sn-glm-5-3-flash'));
-  check('小浣熊模型列表含实测的 DeepSeek V4.1 Flash', XHX_MODELS.some((model) => model.id === 'sn-deepseek-v4-1-flash-1017'));
-  check(
-    '小浣熊今日到账按北京时间判定',
-    findXhxTodayGrant(
-      [{ biz_type: 'daily_grant', points: 300, grant_at: '2026-12-19T00:00:05+08:00' }],
-      '2026-12-19',
-    )?.points === 300,
-  );
-}
-
-console.log('[5b] 小浣熊：登录心跳 + 流水复查');
-{
-  const calls = [];
-  const request = async (url, init, label) => {
-    calls.push({ url, method: init?.method, label });
-    if (url.includes('devices_current_heartbeat')) return {};
-    return { data: { items: [{ biz_type: 'daily_grant', points: 300, grant_at: new Date().toISOString() }] } };
-  };
-  const claimed = await claimXhxCheckin({ token: 't' }, undefined, {
-    claimUrl: 'https://xiaohuanxiong.com/api/web/auth/v1/devices_current_heartbeat',
-    request,
-  });
-  check('小浣熊签到先发心跳再复查流水', claimed.claimed === true && claimed.credit === 300 && calls.length === 2);
-  check('小浣熊心跳用 POST', calls[0]?.method === 'POST' && /heartbeat/.test(calls[0]?.url ?? ''));
-
-  const notYet = await claimXhxCheckin({ token: 't' }, undefined, {
-    claimUrl: 'https://xiaohuanxiong.com/api/web/auth/v1/devices_current_heartbeat',
-    request: async (url) => (url.includes('heartbeat') ? {} : { data: { items: [] } }),
-  });
-  check('小浣熊流水未到账时如实说明', notYet.claimed === true && /流水/.test(notYet.message ?? ''));
 }
 
 console.log('[5c] Trae：通道与错误分类');
@@ -1110,6 +1057,108 @@ console.log('[15] 智谱清言：对话适配器');
   }
 }
 
+
+console.log('[15b] BaseChatAdapter：正文里的工具标记还原（WorkBuddy 回归）');{
+  // WorkBuddy（hy4flash）在长上下文下把工具调用当正文复述。基类必须把
+  // gate 传给 finishChunks：否则标记原样当正文显示、turn 直接 completed、
+  // 工具从未执行 —— 表现就是「说一句、一串代码、就结束」。
+  const ID = '6124c78e';
+  const markup = `<tool_calls:${ID}><tool_call:${ID}>pwsh<arg_key:${ID}>command</arg_key:${ID}><arg_value:${ID}>echo hi</arg_value:${ID}></tool_call:${ID}></tool_calls:${ID}>`;
+  const encoder = new TextEncoder();
+  const sse = (delta) => `data: ${JSON.stringify({ choices: [{ index: 0, delta }] })}\n\n`;
+  const events = [sse({ content: '我先看看。' }), sse({ content: markup }), 'data: [DONE]\n\n'];
+
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () =>
+    new Response(
+      new ReadableStream({
+        start(controller) {
+          for (const event of events) controller.enqueue(encoder.encode(event));
+          controller.close();
+        },
+      }),
+      { status: 200, headers: { 'content-type': 'text/event-stream' } },
+    );
+
+  try {
+    const adapter = new BaseChatAdapter({
+      provider: 'mst-workbuddy',
+      displayName: 'WorkBuddy',
+      endpoint: () => 'https://copilot.tencent.com/v2/chat/completions',
+      headers: () => ({}),
+      requestBody: (options, model) => ({ model: model.id, stream: true, messages: [] }),
+      validate: () => {},
+      listModels: async () => [{ id: 'hy4flash', name: 'hy4flash' }],
+    });
+
+    const chunks = [];
+    for await (const chunk of adapter.stream({
+      model: 'hy4flash',
+      messages: [],
+      tools: [{ type: 'function', function: { name: 'pwsh', parameters: { type: 'object', properties: { command: {} }, required: ['command'] } } }],
+    })) {
+      chunks.push(chunk);
+    }
+
+    const text = chunks.filter((c) => c.type === 'text-delta').map((c) => c.text).join();
+    check(
+      '正文里的工具标记被还原成结构化调用',
+      chunks.some((c) => c.type === 'block-end' && c.block?.type === 'tool-call' && c.block.name === 'pwsh'),
+    );
+    check('标记文本从正文剔除', text === '我先看看。', JSON.stringify(text));
+    check('按工具调用收尾', chunks.at(-1)?.type === 'finish' && chunks.at(-1).reason.kind === 'tool-calls');
+
+    // 没声明工具时一律不还原：标记当普通正文，finish 仍是 stop。
+    const plain = [];
+    for await (const chunk of adapter.stream({ model: 'hy4flash', messages: [] })) plain.push(chunk);
+    const plainText = plain.filter((c) => c.type === 'text-delta').map((c) => c.text).join();
+    check('未声明工具时不还原标记', plainText.includes(markup), JSON.stringify(plainText.slice(0, 40)));
+    check('未声明工具时按 stop 收尾', plain.at(-1)?.reason?.kind === 'stop', JSON.stringify(plain.at(-1)?.reason));
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+}
+
+console.log('[15c] WorkBuddy：DSH 扁平 tools 必须重映射成 OpenAI 形状');
+{
+  // 实测：扁平形状上游虽回 200，但模型退化（狂发工具调用、0 正文、finish=length），
+  // 表现为「一个请求就截断」。与 declarative / teleagent / trae 适配器同一口径。
+  const originalFetch = globalThis.fetch;
+  const sent = [];
+  globalThis.fetch = async (url, init) => {
+    sent.push({ url: String(url), body: init?.body });
+    if (String(url).includes('/v3/config')) {
+      return new Response(JSON.stringify({ data: { models: [{ id: 'hy4flash', name: 'hy4flash' }] } }), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    const encoder = new TextEncoder();
+    const body = new ReadableStream({
+      start(controller) {
+        controller.enqueue(encoder.encode('data: {"choices":[{"delta":{},"finish_reason":"tool_calls"}]}\n\ndata: [DONE]\n\n'));
+        controller.close();
+      },
+    });
+    return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+  };
+
+  try {
+    const { createWorkBuddyChatProvider } = await import('../lib/adapters/workbuddy-chat.mjs');
+    const provider = createWorkBuddyChatProvider({ credentialOf: async () => ({ token: 't', extra: {} }) });
+    for await (const _chunk of provider.stream({
+      model: 'hy4flash',
+      messages: [],
+      tools: [{ name: 'pwsh', description: '执行命令', parameters: { type: 'object', properties: { command: { type: 'string' } } } }],
+    })) { /* drain */ }
+
+    const body = JSON.parse(sent.find((call) => String(call.url).includes('/v2/chat/completions'))?.body ?? '{}');
+    const tool = body.tools?.[0];
+    check('请求体带 tools', Array.isArray(body.tools) && body.tools.length === 1);
+    check('工具是 OpenAI 形状（type/function 包装）', tool?.type === 'function' && tool?.function?.name === 'pwsh', JSON.stringify(tool?.function?.name));
+    check('工具 schema 保留', JSON.stringify(tool?.function?.parameters) === JSON.stringify({ type: 'object', properties: { command: { type: 'string' } } }));
+    check('tool_choice 归一为字符串', body.tool_choice === 'auto', String(body.tool_choice));
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+}
 
 console.log('[16] 凭据记录格式与旧记录迁移');
 {

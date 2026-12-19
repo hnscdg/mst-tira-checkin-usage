@@ -1,9 +1,9 @@
 {
   "name": "mst-tira-checkin-usage",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "type": "module",
   "license": "MIT",
-  "description": "DSH sidebar plugin: daily check-in, credit overview and model access for WorkBuddy, Trae, MiniMax Code, TeleAgent, DuMate, AutoClaw, Sensetime Xiaohuanxiong and Zhipu Qingyan behind one adapter interface.",
+  "description": "DSH sidebar plugin: daily check-in, credit overview and model access for WorkBuddy, Trae, MiniMax Code, TeleAgent, DuMate, AutoClaw and Zhipu Qingyan behind one adapter interface.",
   "keywords": [
     "dsh-plugin",
     "checkin",

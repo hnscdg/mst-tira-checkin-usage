@@ -110,9 +110,6 @@ function saveOverrides(overrides) {
 function saveAuthMethod(authMethods) {
   return request("settings", { method: "POST", body: JSON.stringify({ authMethods }) });
 }
-function restartDsh() {
-  return request("restart", { method: "POST" });
-}
 
 // src-react/components.tsx
 var import_react = __toESM(require("react"), 1);
@@ -573,15 +570,6 @@ function CheckinPage({ t }) {
   const reloadPlugin = () => {
     window.location.reload();
   };
-  const restartDshHost = async () => {
-    if (!window.confirm(t("restartDshConfirm"))) return;
-    setError(void 0);
-    try {
-      await restartDsh();
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
-    }
-  };
   import_react2.default.useEffect(() => {
     const running = Object.keys(auth).filter((key) => auth[key]?.status === "running");
     if (running.length === 0) return void 0;
@@ -678,17 +666,7 @@ function CheckinPage({ t }) {
         import_react2.default.createElement("span", null, t("autoCheckin"))
       ),
       import_react2.default.createElement("p", { className: "mst-tirc__hint" }, t("autoCheckinHint")),
-      import_react2.default.createElement("p", { className: "mst-tirc__hint" }, t("configureHint")),
-      import_react2.default.createElement(
-        "div",
-        { className: "mst-tirc__dangerZone" },
-        import_react2.default.createElement(
-          "button",
-          { className: "mst-tirc__btn mst-tirc__btn--danger", onClick: restartDshHost, title: t("restartDshHint") },
-          t("restartDsh")
-        ),
-        import_react2.default.createElement("span", { className: "mst-tirc__hint" }, t("restartDshHint"))
-      )
+      import_react2.default.createElement("p", { className: "mst-tirc__hint" }, t("configureHint"))
     )
   );
 }
@@ -791,9 +769,6 @@ var zh = {
   refresh: "\u5237\u65B0",
   reloadPlugin: "\u91CD\u65B0\u52A0\u8F7D\u63D2\u4EF6",
   reloadPluginHint: "\u91CD\u65B0\u8F7D\u5165\u63D2\u4EF6\u754C\u9762\uFF0C\u5E94\u7528\u6700\u65B0\u4EE3\u7801\uFF08\u5BBF\u4E3B index.js \u7684\u6539\u52A8\u4ECD\u9700\u91CD\u542F DSH\uFF09",
-  restartDsh: "\u91CD\u542F DSH",
-  restartDshHint: "\u91CD\u542F\u5E94\u7528\u4E0E Host\uFF0C\u8BA9\u5BBF\u4E3B\u4EE3\u7801\u6539\u52A8\u751F\u6548\u3002\u4F1A\u4E2D\u65AD\u5F53\u524D\u6240\u6709\u4F1A\u8BDD\uFF0C\u9700\u4E8C\u6B21\u786E\u8BA4\u3002",
-  restartDshConfirm: "\u786E\u5B9A\u91CD\u542F DSH\uFF1F\u5F53\u524D\u6240\u6709\u4F1A\u8BDD\u548C\u4EFB\u52A1\u4F1A\u88AB\u4E2D\u65AD\uFF0C\u7A0D\u540E\u81EA\u52A8\u91CD\u65B0\u6253\u5F00\u3002",
   checkinAll: "\u4E00\u952E\u5168\u7B7E",
   checkin: "\u7B7E\u5230",
   checking: "\u6267\u884C\u4E2D\u2026",
@@ -852,7 +827,7 @@ var zh = {
   rowFailed: "\u5931\u8D25",
   rowRestricted: "\u8D26\u53F7\u53D7\u9650",
   restrictionUntil: "\u9884\u8BA1\u89E3\u9664",
-  restrictionHint: "\u4E0A\u6E38\u5224\u5B9A\u4E3A\u5F02\u5E38\u8C03\u7528\uFF08\u4F8B\u5982\u5C0F\u6D63\u718A 200109\uFF09\uFF0C\u5DF2\u6682\u505C\u8BF7\u6C42\uFF1B\u5230\u671F\u540E\u81EA\u52A8\u6062\u590D\u3002\u671F\u95F4\u53CD\u590D\u91CD\u8BD5\u6216\u6362\u8BBE\u5907\u767B\u5F55\u53EA\u4F1A\u5EF6\u957F\u9650\u5236\u3002"
+  restrictionHint: "\u4E0A\u6E38\u5224\u5B9A\u4E3A\u5F02\u5E38\u8C03\u7528\uFF0C\u8D26\u53F7\u5DF2\u88AB\u4E34\u65F6\u9650\u5236\uFF0C\u5DF2\u6682\u505C\u8BF7\u6C42\uFF1B\u5230\u671F\u540E\u81EA\u52A8\u6062\u590D\u3002\u671F\u95F4\u53CD\u590D\u91CD\u8BD5\u6216\u6362\u8BBE\u5907\u767B\u5F55\u53EA\u4F1A\u5EF6\u957F\u9650\u5236\u3002"
 };
 var en = {
   panel: "Check-in & Usage",
@@ -861,9 +836,6 @@ var en = {
   refresh: "Refresh",
   reloadPlugin: "Reload plugin",
   reloadPluginHint: "Reload the plugin UI to apply the latest code (Host index.js changes still need a DSH restart)",
-  restartDsh: "Restart DSH",
-  restartDshHint: "Restart the app and Host to apply Host code changes. Interrupts all sessions; needs confirmation.",
-  restartDshConfirm: "Restart DSH? All current sessions and tasks will be interrupted; it reopens automatically.",
   checkinAll: "Check in all",
   checkin: "Check in",
   checking: "Running\u2026",
@@ -922,7 +894,7 @@ var en = {
   rowFailed: "Failed",
   rowRestricted: "Account restricted",
   restrictionUntil: "lifts around",
-  restrictionHint: "The upstream flagged this as abnormal traffic (e.g. Xiaohuanxiong 200109). Requests are paused until it lifts; retrying or switching devices only makes it worse."
+  restrictionHint: "The upstream flagged this account as abnormal traffic and temporarily restricted it. Requests are paused until it lifts; retrying or switching devices only makes it worse."
 };
 
 // src-react/styles.ts

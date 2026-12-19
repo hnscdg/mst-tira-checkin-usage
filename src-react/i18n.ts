@@ -5,9 +5,6 @@ export const zh = {
   refresh: '刷新',
   reloadPlugin: '重新加载插件',
   reloadPluginHint: '重新载入插件界面，应用最新代码（宿主 index.js 的改动仍需重启 DSH）',
-  restartDsh: '重启 DSH',
-  restartDshHint: '重启应用与 Host，让宿主代码改动生效。会中断当前所有会话，需二次确认。',
-  restartDshConfirm: '确定重启 DSH？当前所有会话和任务会被中断，稍后自动重新打开。',
   checkinAll: '一键全签',
   checkin: '签到',
   checking: '执行中…',
@@ -66,7 +63,7 @@ export const zh = {
   rowFailed: '失败',
   rowRestricted: '账号受限',
   restrictionUntil: '预计解除',
-  restrictionHint: '上游判定为异常调用（例如小浣熊 200109），已暂停请求；到期后自动恢复。期间反复重试或换设备登录只会延长限制。',
+  restrictionHint: '上游判定为异常调用，账号已被临时限制，已暂停请求；到期后自动恢复。期间反复重试或换设备登录只会延长限制。',
 };
 
 export const en = {
@@ -76,9 +73,6 @@ export const en = {
   refresh: 'Refresh',
   reloadPlugin: 'Reload plugin',
   reloadPluginHint: 'Reload the plugin UI to apply the latest code (Host index.js changes still need a DSH restart)',
-  restartDsh: 'Restart DSH',
-  restartDshHint: 'Restart the app and Host to apply Host code changes. Interrupts all sessions; needs confirmation.',
-  restartDshConfirm: 'Restart DSH? All current sessions and tasks will be interrupted; it reopens automatically.',
   checkinAll: 'Check in all',
   checkin: 'Check in',
   checking: 'Running…',
@@ -137,5 +131,5 @@ export const en = {
   rowFailed: 'Failed',
   rowRestricted: 'Account restricted',
   restrictionUntil: 'lifts around',
-  restrictionHint: 'The upstream flagged this as abnormal traffic (e.g. Xiaohuanxiong 200109). Requests are paused until it lifts; retrying or switching devices only makes it worse.',
+  restrictionHint: 'The upstream flagged this account as abnormal traffic and temporarily restricted it. Requests are paused until it lifts; retrying or switching devices only makes it worse.',
 };
