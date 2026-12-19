@@ -2,7 +2,7 @@
 
 DSH 侧栏插件：**一个面板里完成各平台的每日签到、积分查看，以及直接选用它们的模型**。
 
-支持平台：Trae、WorkBuddy、MiniMax Code、TeleAgent、DuMate、Tabbit、AutoClaw、智谱清言。
+支持平台：Trae、WorkBuddy、MiniMax Code、TeleAgent、DuMate、AutoClaw、智谱清言、商汤小浣熊。
 
 ## 安装
 
@@ -37,16 +37,18 @@ dsh plugin --profile web add mst-tira-checkin-usage
 | MiniMax Code | `api.minimax.chat/v1/text/chatcompletion_v2` | `api.minimax.chat/v1/models` | 本地客户端（登录态读 `~/.minimax/auth`） → 浏览器授权 |
 | 智谱清言 | `chatglm.cn/chatglm/backend-api/assistant/stream`（网页版私有协议） | 插件内置（上游无目录接口） | 本地客户端（读客户端 cookie） |
 | TeleAgent | `agent.teleai.com.cn/superCowork/sapi/api/v1/chat/completions`（v1 签名） | 插件内置（上游无目录接口） | 星辰桌面客户端（登录态自解）→ 凭据库 → 浏览器授权 |
-| Tabbit | `web.tabbit.com/api/v3/chat`（房间订阅式对话，HMAC 签名，直连官网） | `…/proxy/v1/model_config/models`（26 个模型） | 本地客户端（官方 CLI 取登录态） → 浏览器授权 |
 | DuMate | 需填（积分与签到已接 BCE 控制台；模型接入在下一阶段） | 需填 | 本地客户端（读客户端 cookie） → 浏览器授权 |
 | AutoClaw | 需填（本地 Agent 消费模型，不对外提供接口；可指向 Z.ai 兼容地址） | 需填 | 本地客户端（自动解 safeStorage 凭据） → 浏览器授权 |
+| 商汤小浣熊 | 需填（office agent 会话协议未验证，暂不注册模型） | 插件内置（U1 Pro / U1.6 Lite / U1.5 Lite） | 浏览器授权（粘贴 `xhx_token`） |
 
-Trae / WorkBuddy / 智谱清言 / TeleAgent / Tabbit 的签到、积分与模型，以及 DuMate 的签到与积分**全部由本插件直接实现**，不依赖其它插件：
+Trae / WorkBuddy / 智谱清言 / TeleAgent 的签到、积分与模型，以及 DuMate 的签到与积分**全部由本插件直接实现**，不依赖其它插件：
 - Trae：从本机客户端 `storage.json` 解密登录态，走 `llm_utils_chat` 私有 SSE 协议；
+  客户端 2.3.119685 已改用 `/api/agent/v5/generate`，插件的旧版通道会被上游
+  `4011` 限流：插件已停止自动重试、不再自设冷却，并把 `4011` / `1005` 分别报成
+  「上游限流」和「套餐限制」；完整的 v5 通道接入未完成（v5 请求体未公开，实测仍 `4001 invalid request`）。
 - WorkBuddy：从本机客户端登录文件读取凭据（加密时向桌面端取密钥），走 `/v2/chat/completions`；
 - 智谱清言：读清言客户端 cookie 里的登录态，走网页版自己的 `assistant/stream` 私有协议；
 - TeleAgent：直接解星辰桌面客户端落盘的登录态（AES-GCM + DPAPI），走云网关的 **v1 两轮 HMAC 签名**；
-- Tabbit：用妙用自带的**官方命令行**取浏览器登录态，走它自己的 **HMAC 签名对话协议**（不必再跑本机反代）；
 - DuMate：读千帆桌面客户端落盘的会话 cookie（AES-GCM 自解），走 BCE 控制台的积分接口；
 - MiniMax Code：读客户端 `~/.minimax/auth` 的 OAuth 登录态，按客户端同款签名头
   （`x-signature` + `yy`）调 `code.minimax.cn` 的签到与积分明细接口；
@@ -54,8 +56,10 @@ Trae / WorkBuddy / 智谱清言 / TeleAgent / Tabbit 的签到、积分与模型
   登录后自动解 `account-credentials.enc`（Chromium safeStorage：DPAPI 取密钥 + AES-256-GCM），
   不需要手动粘贴 token。签到接口 `/asset-operation/api/v2/checkin/*` 额外要求**客户端密钥签名**，
   插件无法伪造（实测 400002），面板会明确标注「签到需在客户端完成」，不把失败装成可用。
+- 商汤小浣熊：每日额度 00:00 自动发，「签到」= 登录心跳 + 复查流水；积分走
+  `/api/web/points/v1/balance`，流水走 `/api/web/points/v2/bills`（详见下文）。
 
-模型注册为 `mst-trae` / `mst-workbuddy` / `mst-qingyan` / `mst-teleagent` / `mst-tabbit`，在「设置 → 模型」里直接选用。
+模型注册为 `mst-trae` / `mst-workbuddy` / `mst-qingyan` / `mst-teleagent`，在「设置 → 模型」里直接选用。
 
 ## 智谱清言：签到与积分
 
@@ -195,58 +199,6 @@ DSH 口径下统一声明为 128K / 8K，理由见「模型接入」一节）。
 **每日打卡**：官方口径是「每日打卡另获 100 积分」。插件读每日任务面板判断今天领没领，
 再调幂等的领取接口确认；面板上的「签到」按钮点一下就会领，积分余额同步显示。
 
-## Tabbit（妙用）：模型接入与每日签到
-
-Tabbit 是 Chromium 套壳浏览器，AI 对话跑在它自己的后端上。插件**直连官网**
-（`web.tabbit.com`），不需要再在本机另外跑一个反代服务。
-
-| 条目 | 凭据 | 能做什么 |
-| --- | --- | --- |
-| Tabbit | 妙用浏览器登录 cookie（`token` + `user_id`） | 模型对话（26 个模型）、每日签到领额度、剩余额度查询 |
-
-**登录态怎么来**：两条路。
-
-1. **本地客户端（默认）** —— 装了妙用浏览器、并且登录过 web.tabbit.com 的话，
-   插件用**妙用自带的官方命令行**（`tabbit-cli`）驱动那个已经登录的浏览器，
-   把 HttpOnly 的登录 cookie 取出来 —— **不用手动导出，也不用改浏览器设置**。
-   新版 Chromium 的 cookie 库是「应用绑定加密」的，插件读不了解密，走官方通道才是正路。
-   取到的登录态会缓存在 `~/.dsh/.mst-tira-checkin-tabbit.json`（约 6 小时），
-   失效时自动重取。取不到就自动降级到下面那条路，不算失败。
-2. **浏览器授权** —— 点「登录」，插件打开 <https://web.tabbit.com/>，在面板里弹出
-   输入框等你贴登录态。接受两种写法：
-
-   - 整串 cookie：`token=<JWT>; user_id=<UID>`（在浏览器的开发者工具里，
-     Application → Cookies → `https://web.tabbit.com` 复制即可）
-   - `token|user_id` 两段
-
-**模型接入**：Tabbit 的对话是「建会话 → 订阅房间 → 提交一轮」三段式，
-不是普通的一问一答。插件按上游协议实现：
-
-1. `POST /panel/session` 建一条会话；
-2. `POST /api/v3/chat/rooms/{id}/join` 订阅房间 —— 这是一条 SSE 长连接；
-3. `POST /api/v3/chat/rooms/{id}/runs` 提交这一轮；回答从第 2 步那条连接上下来
-   （正文增量、思考过程、结束事件都已经翻译成 DSH 认识的增量）。
-
-每个请求都要带 HMAC 签名头（签名覆盖请求体字节），插件已按上游协议实现，
-并在签名 key 被换掉（HTTP 499）时自动刷新重试。
-
-多轮对话的处理：每轮对话用一条临时会话，**整段历史作为正文一起发过去**，
-所以上下文一定是对的；本轮结束就删掉这条会话 —— 妙用的侧栏不会被插件塞满垃圾会话。
-宁可多发一点正文，也绝不让两个对话互相串味。
-
-**上下文窗口**：上游的模型目录不公开每个模型的上下文长度，插件按保守下限 **128K** 声明
-（目录里这 26 个模型都至少支持 128K）。DSH 切换模型、做上下文压缩时要用这个数，
-缺了会直接报 "no context capacity"；声明偏小只是让压缩更早发生，不会出错。
-
-**Pro 模型**：Tabbit 有一条「把 Tabbit 设为系统默认浏览器 → 解锁 Pro」的路径，
-上游靠请求头里一个 UUID 的标记位判断。插件**只在本机确实把 Tabbit 设成了默认浏览器时**
-才标这个位（读 Windows 注册表核对），否则如实上报，由上游按自己的规则处理 ——
-伪造这个标记等于冒充 Pro 用户，违反服务条款且有封号风险。
-
-**每日签到**：`POST /api/commerce/activity/v1/sign-in`。插件会先读今天的签到状态与
-当前用量百分比，再带正确的 `request_no` 去领取，领取结果与剩余额度一并显示。
-面板上显示的是**剩余额度百分比**（上游给的是已用百分比，插件做换算）。
-
 ## DuMate（百度搭子）：每日登录签到与积分
 
 DuMate 是百度千帆的桌面客户端（Electron，内部名 `qianfan-desktop-app`）。
@@ -283,6 +235,40 @@ DuMate 是百度千帆的桌面客户端（Electron，内部名 `qianfan-desktop
 
 对话接入（`dumate-svc.baidu.com` 网关的模型目录与对话）是下一阶段：
 先把积分与签到核对清楚，再动模型。
+
+## 商汤小浣熊（RaccoonWork）：每日额度与积分
+
+小浣熊没有「点一下签到」的按钮：每日额度由服务端在 **00:00（北京时间）自动发放**，
+当日登录（心跳）会把额度有效期从「当天 24:00」延长到 7 天。插件把这条链路接进了面板：
+发一次登录心跳确认到账、查询积分余额与流水。
+
+| 条目 | 凭据 | 能做什么 |
+| --- | --- | --- |
+| 商汤小浣熊 | 登录后的 `xhx_token`（或整串 cookie） | 每日额度确认（心跳）、积分余额与流水查询 |
+
+**登录态怎么来**：点平台行上的「登录」，插件打开 <https://xiaohuanxiong.com/work/home>，
+在面板里弹出输入框。在浏览器登录后，从开发者工具 → Application → Cookies 复制
+`xhx_token`（旧版是 `*raccoon_token`）贴进去；整串 cookie 也可以。
+
+**积分与签到口径**（官网 bundle 实测）：
+
+- 余额：`GET /api/web/points/v1/balance` → `data.available_points`（可用积分）、
+  `enterprise_topup_points`（企业充值部分）；
+- 流水：`GET /api/web/points/v2/bills?paging.limit=50&type=all` → `items[].biz_type` 为
+  `daily_grant` / `daily_expire`，带 `points` / `grant_at` / `expire_at`；
+- 心跳：`POST /api/web/auth/v1/devices_current_heartbeat`，带 `X-Client-Platform` /
+  `X-Client-Version` / `X-Client-Device-ID`；
+- 鉴权：cookie `xhx_token` 与 `Authorization: Bearer <token>` 同时发；无凭据时三条积分接口
+  返回 `401 {code: 200001, biz_code: AUTH_ACCESS_TOKEN_MISSING}`。
+
+面板里「今日已签」= 今天的流水里有那笔 `daily_grant`；点「签到」= 发心跳再复查流水。
+当天额度还没出现在流水里时，插件只报「已续期、尚未到账」，不伪造积分。
+
+**模型**：网页模型选择器里的真实值是 `sensenova-u1-pro`（U1 Pro）、`sensenova-u1.6`
+（U1.6 Lite）与旧值 `sensenova-u1.5-lite`。对话走 office agent 会话
+（`POST /api/web/office/v3/agent/sessions` → `POST /sessions/{id}/chat-conversations`），
+请求体与 SSE 事件尚未验证，因此插件**不注册**小浣熊模型 provider，避免把没测过的协议冒充可用；
+积分与签到不受影响。
 
 ## 每平台可选凭据获取方式
 
@@ -409,7 +395,6 @@ lib/platforms/catalog.mjs       平台目录（数据 + 解析函数）
 lib/platforms/workbuddy.mjs     WorkBuddy 登录态与签到动作
 lib/platforms/qingyan.mjs       清言网页版：签名、签到、积分流水、令牌续期
 lib/platforms/teleagent.mjs     星辰云网关签名、签到、积分
-lib/platforms/tabbit.mjs        妙用：HMAC 签名、签到、额度
 lib/platforms/dumate.mjs        百度搭子：BCE 控制台 cookie、签到、积分
 lib/qingyan-rates.mjs        清言模型积分消耗：实测与缓存
 lib/registry.mjs          注册表：装配、汇总、签到、模型注册
@@ -422,7 +407,6 @@ scripts/                  构建与测试
 ```bash
 npm run build      # 构建 client.js
 npm run typecheck  # tsc --noEmit
-npm test           # 545 项离线断言（smoke 36 / stream 38 / adapter 208 / chat-stream 18 / dsml 25 / teleagent-tabbit 139 / dumate 81）
 npm run probe      # 用本机真实登录态拉一次 Trae 目录，按 DSH 的校验规则逐条检查
 node scripts/probe-qingyan.mjs           # 用真实登录态抓一遍清言的 SSE 事件形状
 node scripts/probe-qingyan-provider.mjs  # 用真实清言跑一遍 provider（目录/多轮/工具调用）
@@ -447,7 +431,7 @@ node scripts/probe-qingyan-checkin.mjs   # 用真实登录态跑一遍清言签�
 
 ## 说明
 
-- **Trae 4011 / 限流**：4011（以及 3004、4017）是上游按「账号 × 通道 × 时刻」的限流，不是模型选错、也不是凭据失效。适配器把它归一化为可重试的 `HTTP_429`，交给 DSH 退避重试，并加 30 秒冷却避免撞墙；面板「配置」里的对话地址覆盖对 Trae 同样生效，可用于切换通道。
+- **Trae 4011 / 限流**：4011（以及 3004、4017）是上游限流。客户端 2.3.119685 已改走 `/api/agent/v5/generate`，插件仍用旧版 `llm_utils_chat`，该通道对免费账号持续返回 4011；插件不再把它伪装成 429、不再自动重试与冷却，而是明确提示「上游限流」。
 - 自动签到**默认关闭**。开启后每天在随机时段执行一次。
 - 签到使用的是你**自己账号**已有的权益，不绕过计费，也不提供免费额度。
 - 上游接口属于各平台内部接口，可能随时变更；地址可覆盖就是为了应对这一点。

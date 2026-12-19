@@ -1,7 +1,7 @@
 # 清言模型与五平台模型实测报告
 
 - 日期：2026-12-19
-- 范围：智谱清言模型补齐、DuMate / TeleAgent / AutoClaw / MiniMax Code / Tabbit 模型可用性实测
+- 范围：智谱清言模型补齐、DuMate / TeleAgent / AutoClaw / MiniMax Code / Tabbit 模型可用性实测（Tabbit 已在 2026-12-19 后续版本移除该通道）
 - 结论口径：以本机真实登录态实测为准；无积分、限流、无权限等模型侧限制只记录，不强行解决
 
 ## 1. 清言：为什么只能用 GLM-4.7 等旧模型
@@ -91,7 +91,7 @@ GLM-5.4 / 5.3 属于 `agent_model` / `agentmore` 这套新链路，模型通过 
 
 | 平台 | 模型目录 | 最小真实调用 | 结论 / 原因 |
 | --- | --- | --- | --- |
-| **Tabbit** | 26 个（`/proxy/v1/model_config/models`，真实接口） | 成功返回内容 | ✅ 可用 |
+| **Tabbit** | 26 个（`/proxy/v1/model_config/models`，真实接口） | 成功返回内容 | ✅ 可用（通道已移除） |
 | **MiniMax Code** | 4 个：MiniMax-M4、DeepSeek-Flash-1214、MiniMax-M3.1-Flash、MiniMax-M3（`code.minimax.cn/minimax-cloud/api/v1/config`，已接入） | `agent.minimaxi.com/mavis/api/v1/llm/v1/models` → `503 open platform service unavailable` | 目录可用；对话为模型侧服务不可用，记录不强行 |
 | **TeleAgent** | 3 个：chat-nano / chat-lite / chat-pro（内置表） | `401 invalid token` | 登录态失效（凭据/权限限制），记录不强行 |
 | **DuMate** | 无（chat/models 为空） | 未测 | 适配器只做签到/积分，对话网关（dumate-svc）未接入 → 不可用 |

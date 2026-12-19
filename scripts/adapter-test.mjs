@@ -21,6 +21,7 @@ import { credentialKeyOf, readCredential, writeGrantToken } from '../lib/credent
 import { migrateCredentialKeyText, migrateLegacyCredentialKeys } from '../lib/credentials/migrate.mjs';
 import { createDeclarativeAdapter, deriveDeviceId } from '../lib/adapters/declarative.mjs';
 import { BaseChatAdapter } from '../lib/adapters/base-chat.mjs';
+import { TRAE_DEFAULT_FUNCTION, classifyTraeError } from '../lib/adapters/trae-chat.mjs';
 import {
   buildQingyanRequestBody,
   createQingyanChatProvider,
@@ -33,6 +34,14 @@ import { creditLabel, ratesAreStale, ratesDay, readRates, writeRates, RATES_FILE
 import { contextPressureBudget } from '../lib/context-limits.mjs';
 import { authMethodsOf, defaultAuthOf, extractTokenFromText, extractTraeLocalToken, parseOpenAiModels, parseTraeUsage, PLATFORMS } from '../lib/platforms/catalog.mjs';
 import { parseAutoclawUsage } from '../lib/platforms/autoclaw.mjs';
+import {
+  claimXhxCheckin,
+  findXhxTodayGrant,
+  parseXhxBalance,
+  parseXhxGrant,
+  resolveXhxCheckinStatus,
+  XHX_MODELS,
+} from '../lib/platforms/xiaohuanxiong.mjs';
 import { minimaxSigningHeaders, parseMinimaxCheckinStatus, parseMinimaxUsage } from '../lib/platforms/minimax.mjs';
 import { parseWorkBuddyCheckinStatus, parseWorkBuddyUsage, workBuddyUsageBody } from '../lib/platforms/workbuddy.mjs';
 import {
@@ -240,11 +249,64 @@ console.log('[5] 平台目录与默认凭据方式');
   check('TeleAgent 默认先读本地登录态', defaultAuthOf(tele) === 'local');
   check('TeleAgent 支持签到', tele.checkin !== null);
 
-  const tabbit = byId('tabbit');
-  check('Tabbit 直连官网', /web\.tabbit\.com/.test(tabbit.endpoints.chat));
-  check('Tabbit 不再要求本机反代', !/localhost:8787/.test(tabbit.endpoints.chat));
-  check('Tabbit 默认先读本地登录态', defaultAuthOf(tabbit) === 'local');
-  check('Tabbit 支持签到', tabbit.checkin !== null);
+
+  const xhx = byId('xiaohuanxiong');
+  check('小浣熊积分走余额接口', xhx !== undefined && /points\/v1\/balance/.test(xhx.usage.url));
+  check('小浣熊签到用登录心跳', xhx !== undefined && /devices_current_heartbeat/.test(xhx.checkin.claimUrl));
+  check('小浣熊默认走授权粘贴', xhx !== undefined && defaultAuthOf(xhx) === 'authorize');
+  check(
+    '小浣熊凭据可从 cookie 取 xhx_token',
+    parseXhxGrant('a=1; xhx_token=abc123; b=2')?.token === 'abc123',
+  );
+  check(
+    '小浣熊余额解析字符串积分',
+    parseXhxBalance({ data: { available_points: '1200', enterprise_topup_points: '200' } }).available === 1200,
+  );
+  check('小浣熊模型列表含 U1 Pro', XHX_MODELS.some((model) => model.id === 'sensenova-u1-pro'));
+  check(
+    '小浣熊今日到账按北京时间判定',
+    findXhxTodayGrant(
+      [{ biz_type: 'daily_grant', points: 300, grant_at: '2026-12-19T00:00:05+08:00' }],
+      '2026-12-19',
+    )?.points === 300,
+  );
+}
+
+console.log('[5b] 小浣熊：登录心跳 + 流水复查');
+{
+  const calls = [];
+  const request = async (url, init, label) => {
+    calls.push({ url, method: init?.method, label });
+    if (url.includes('devices_current_heartbeat')) return {};
+    return { data: { items: [{ biz_type: 'daily_grant', points: 300, grant_at: new Date().toISOString() }] } };
+  };
+  const claimed = await claimXhxCheckin({ token: 't' }, undefined, {
+    claimUrl: 'https://xiaohuanxiong.com/api/web/auth/v1/devices_current_heartbeat',
+    request,
+  });
+  check('小浣熊签到先发心跳再复查流水', claimed.claimed === true && claimed.credit === 300 && calls.length === 2);
+  check('小浣熊心跳用 POST', calls[0]?.method === 'POST' && /heartbeat/.test(calls[0]?.url ?? ''));
+
+  const notYet = await claimXhxCheckin({ token: 't' }, undefined, {
+    claimUrl: 'https://xiaohuanxiong.com/api/web/auth/v1/devices_current_heartbeat',
+    request: async (url) => (url.includes('heartbeat') ? {} : { data: { items: [] } }),
+  });
+  check('小浣熊流水未到账时如实说明', notYet.claimed === true && /流水/.test(notYet.message ?? ''));
+}
+
+console.log('[5c] Trae：通道与错误分类');
+{
+  check('Trae 默认通道对齐客户端', TRAE_DEFAULT_FUNCTION === 'solo_agent_remote');
+
+  const limited = classifyTraeError({ code: 4011, message: 'exceeded the rate limit' });
+  check('Trae 4011 不再伪装成 HTTP 429', limited.code === 'TRAE_RATE_LIMITED_4011' && limited.status === undefined);
+  check('Trae 4011 明确说明不再自动重试', /不再自动重试|停止自动重试/.test(limited.message));
+
+  const plan = classifyTraeError({ code: 1005, extra: '{"plan":5}' });
+  check('Trae 1005 标出套餐限制', plan.code === 'TRAE_PLAN_REQUIRED' && /plan 5/.test(plan.message));
+
+  const bad = classifyTraeError({ code: 4001 });
+  check('Trae 4001 标为参数错误', bad.code === 'TRAE_BAD_REQUEST');
 }
 
 console.log('[6] 声明式适配器（假 fetch）');

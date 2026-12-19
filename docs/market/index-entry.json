@@ -25,7 +25,7 @@
         "en": "@hnscdg/mst-tira-checkin-usage"
       },
       "description": {
-        "en": "A DSH sidebar panel that runs daily check-in, shows credit balances and registers model providers for Trae, WorkBuddy, MiniMax Code, TeleAgent, DuMate, Tabbit, AutoClaw and Zhipu Qingyan.",
+        "en": "A DSH sidebar panel that runs daily check-in, shows credit balances and registers model providers for Trae, WorkBuddy, MiniMax Code, TeleAgent, DuMate, AutoClaw and Zhipu Qingyan.",
         "zh": "一个 DSH 侧栏面板，统一完成 8 个平台的每日签到、积分查看，并把各平台注册成可选模型。"
       },
       "author": "hnscdg",

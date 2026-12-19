@@ -2,6 +2,35 @@
 
 本文件记录插件的重要变更；版本号遵循语义化版本。
 
+## [未发布]
+
+### 新增
+
+- **商汤小浣熊（RaccoonWork）平台接入**：积分余额（`/api/web/points/v1/balance`）与流水
+  （`/api/web/points/v2/bills`）查询；「签到」= 登录心跳
+  （`/api/web/auth/v1/devices_current_heartbeat`）确认每日额度到账并续期 7 天。
+  凭据为登录后的 `xhx_token`（或整串 cookie），面板粘贴即可。
+- **小浣熊模型清单**：记录网页真实模型值 `sensenova-u1-pro` / `sensenova-u1.6` /
+  `sensenova-u1.5-lite`；office agent 对话协议未验证，暂不注册模型 provider，
+  避免把未测协议冒充可用。
+
+### 修复
+
+- **Trae 模型一直提示「重试中/限流」**：默认通道改为客户端实际在用的 `solo_agent_remote`；
+  上游 `4011` 不再伪装成 HTTP 429 自动重试（也不再有 30 秒自我冷却），改为明确的
+  「上游限流」提示；`1005` 标为套餐限制（带 plan 号），`4001` 标为参数错误。
+  客户端 2.3.119685 已改用 `/api/agent/v5/generate`，旧版 `llm_utils_chat` 通道的
+  v5 接入尚未完成，插件不把未验证协议冒充可用。
+
+### 移除
+
+- **移除 Tabbit 通道**：IM 模型与浏览器环境限制无法在插件内解决，删除平台目录项、provider 注册、Tabbit 平台/适配器模块与专属脚本；README 与市场文案同步移除。
+
+### 测试与文档
+
+- adapter-test 新增 Trae 通道与错误分类断言，新增小浣熊目录、解析与心跳流程断言（234 项全过）；`npm test` / `typecheck` / `build` 通过。
+- README 增加小浣熊的登录态、积分口径与模型现状说明。
+
 ## [0.2.0] - 2026-12-19
 
 ### 新增
