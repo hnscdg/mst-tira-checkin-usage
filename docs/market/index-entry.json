@@ -51,7 +51,9 @@
           "version": "0.3.0",
           "publishTimestamp": 1797671886580,
           "source": {
-            "type": "npm"
+            "type": "git",
+            "url": "https://github.com/hnscdg/mst-tira-checkin-usage",
+            "commit": "fb6d52c45836802af8cdfde9de8dc8f7e63c3007"
           },
           "engines": {}
         }
