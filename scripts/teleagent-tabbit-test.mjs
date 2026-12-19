@@ -25,6 +25,8 @@ import { join } from 'node:path';
  */
 const testHome = await mkdtemp(join(tmpdir(), 'mst-tira-home-'));
 process.env.DSH_HOME = testHome;
+// 本机装了星辰客户端并登录过：不把候选目录指走的话，测试会读到真实登录态。
+process.env.TELEAGENT_CLIENT_DATA_DIR = join(testHome, 'no-teleagent-client');
 
 const { buildRegistry } = await import('../lib/registry.mjs');
 const { credentialKeyOf } = await import('../lib/credentials/keys.mjs');
@@ -64,6 +66,8 @@ const {
   tabbitUniqueUuid,
 } = await import('../lib/platforms/tabbit.mjs');
 const { authMethodsOf, PLATFORMS } = await import('../lib/platforms/catalog.mjs');
+const { TELEAGENT_MODELS } = await import('../lib/platforms/teleagent.mjs');
+const { contextPressureBudget } = await import('../lib/context-limits.mjs');
 
 let passed = 0;
 let failed = 0;
@@ -687,6 +691,111 @@ section('[13] 凭据形状与设备标识');
   const headers = await teleagentHeaders({ token: 'x', extra: {} });
   check('缺 installId 时自动补上', typeof headers['X-Superagent-Install-Id'] === 'string' && headers['X-Superagent-Install-Id'] === first.installId);
   check('带上 X-Token', headers['X-Token'] === 'x');
+}
+
+section('[14] 容量口径：窗口扣掉 DSH headroom 后仍有预算');
+{
+  const rows = [
+    ...TELEAGENT_MODELS.map((model) => ({ label: `teleagent/${model.id}`, ...model })),
+    { label: 'tabbit/default', ...tabbitModelContext({ id: 'default' }) },
+  ];
+  for (const row of rows) {
+    const budget = contextPressureBudget(row.contextWindow, row.maxTokens);
+    check(`${row.label} 有可用预算`, budget >= 32_768, String(budget));
+  }
+}
+
+section('[15] 星辰桌面客户端登录态（自解）');
+{
+  const { createCipheriv } = await import('node:crypto');
+  const { mkdir, writeFile, utimes } = await import('node:fs/promises');
+
+  // ── 参考加密：按 Chromium os_crypt v10 格式独立加密一遍 ──
+  const testKey = Buffer.alloc(32, 7);
+  const testKeyB64 = testKey.toString('base64');
+  function encryptV10(plaintext) {
+    const iv = Buffer.alloc(12, 0x55);
+    const cipher = createCipheriv('aes-256-gcm', testKey, iv);
+    const encrypted = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
+    const tag = cipher.getAuthTag();
+    return Buffer.concat([Buffer.from('v10', 'latin1'), iv, encrypted, tag]).toString('base64');
+  }
+  const b64url = (obj) => Buffer.from(JSON.stringify(obj), 'utf8').toString('base64url');
+  const clientToken = (id, name) => `${id}:${b64url({ alg: 'HS256' })}.${b64url({ accountId: id, accountName: name })}.${b64url({ sig: 'x'.repeat(32) })}`;
+
+  const {
+    decryptTeleagentClientBlob,
+    readTeleagentClientToken,
+    resolveTeleagentLocal,
+    teleagentClientDataDirs,
+  } = await import('../lib/platforms/teleagent.mjs');
+
+  const clientDir = join(testHome, 'client-fixture');
+  await mkdir(join(clientDir, 'users', 'ow1', 'app-auth'), { recursive: true });
+  const wrappedKey = Buffer.concat([Buffer.from('DPAPI', 'latin1'), Buffer.alloc(16, 1)]).toString('base64');
+  await writeFile(join(clientDir, 'Local State'), JSON.stringify({ os_crypt: { encrypted_key: wrappedKey } }));
+  await writeFile(join(clientDir, 'current-owner.json'), JSON.stringify({ ownerDir: 'ow1' }));
+  await writeFile(join(clientDir, 'users', 'ow1', 'app-auth', 'token.json'), JSON.stringify({
+    version: 1,
+    encrypted: true,
+    scheme: 'safe_storage',
+    encryptedToken: encryptV10(clientToken('acc-1', 'nick-1')),
+  }));
+  // 设备元数据在 userData 根目录（真实客户端布局），不在 owner 目录里。
+  await mkdir(join(clientDir, 'app-auth'), { recursive: true });
+  await writeFile(join(clientDir, 'app-auth', 'device-meta.json'), JSON.stringify({
+    installId: 'cli-install-uuid',
+    deviceId: 'clid01',
+  }));
+
+  // 假 DPAPI：直接返回测试密钥（真 DPAPI 不进离线测试）。
+  let dpapiCalls = 0;
+  const fakeDpapi = async () => {
+    dpapiCalls += 1;
+    return testKeyB64;
+  };
+
+  const state = await readTeleagentClientToken({ dataDirs: [clientDir], dpapi: fakeDpapi });
+  check('客户端登录态解得出来', typeof state?.token === 'string' && state.token.startsWith('acc-1:'));
+  check('账号信息来自 JWT payload', state?.accountId === 'acc-1' && state?.nickname === 'nick-1');
+  check('设备身份取自客户端 device-meta', state?.installId === 'cli-install-uuid' && state?.deviceId === 'clid01');
+  check('解密走了一次 DPAPI', dpapiCalls === 1, String(dpapiCalls));
+
+  const again = await readTeleagentClientToken({ dataDirs: [clientDir], dpapi: fakeDpapi });
+  check('mtime 没变时吃缓存', again?.token === state?.token && dpapiCalls === 1, `dpapi=${dpapiCalls}`);
+
+  // 轮换：客户端重写了 token.json（新 token、mtime 变化）→ 重新解密。
+  const rotatedToken = clientToken('acc-2', 'nick-2');
+  await writeFile(join(clientDir, 'users', 'ow1', 'app-auth', 'token.json'), JSON.stringify({
+    version: 1,
+    encrypted: true,
+    scheme: 'safe_storage',
+    encryptedToken: encryptV10(rotatedToken),
+  }));
+  const future = Date.now() / 1000 + 10;
+  await utimes(join(clientDir, 'users', 'ow1', 'app-auth', 'token.json'), future, future);
+  const rotated = await readTeleagentClientToken({ dataDirs: [clientDir], dpapi: fakeDpapi });
+  check('token 轮换后重新解密', rotated?.token === rotatedToken && rotated?.accountId === 'acc-2');
+  check('轮换又走了一次 DPAPI', dpapiCalls === 2, String(dpapiCalls));
+
+  // resolveTeleagentLocal：客户端优先于凭据库。
+  const local = await resolveTeleagentLocal({ dataDirs: [clientDir], dpapi: fakeDpapi });
+  check('本地来源标记为 local', local?.source === 'local');
+  check('extra 带客户端设备身份', local?.extra?.installId === 'cli-install-uuid' && local?.extra?.accountId === 'acc-2');
+
+  // 空目录：没有客户端登录态 → 静默降级（返回 undefined，不算失败）。
+  const emptyDir = join(testHome, 'client-empty');
+  await mkdir(emptyDir, { recursive: true });
+  const missing = await readTeleagentClientToken({ dataDirs: [emptyDir], dpapi: fakeDpapi });
+  check('没登录过的客户端静默降级', missing === undefined);
+
+  // 解密函数本身的边界：错误密钥 / 非 v10 / 截断。
+  check('错误密钥解不出', decryptTeleagentClientBlob(encryptV10('x'), Buffer.alloc(32, 8)) === undefined);
+  check('非 v10 前缀拒收', decryptTeleagentClientBlob(Buffer.from('DPAPInope').toString('base64'), testKey) === undefined);
+  check('截断的密文拒收', decryptTeleagentClientBlob('AAA', testKey) === undefined);
+
+  // 目录候选支持环境覆盖：测试与本机隔离靠它，不碰真实客户端目录。
+  check('环境变量覆盖候选目录', teleagentClientDataDirs().join(';') === join(testHome, 'no-teleagent-client'));
 }
 
 console.log(`\n通过 ${passed} 项，失败 ${failed} 项`);

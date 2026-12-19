@@ -1,16 +1,19 @@
 import React from 'react';
 
-import type { AuthMethod, AuthSession, CheckinRow, Endpoints, PlatformRow, UsageState } from './types';
+import type { AuthMethod, AuthSession, CheckinRow, PlatformRow, UsageState } from './types';
 
 type Translate = (key: string) => string;
 
-/** 配置编辑器里正在编辑的三项内容。 */
+/** 配置编辑器里正在编辑的五项内容：对话、模型目录、签到（状态/领取）、积分。 */
 export interface Draft {
   chat: string;
   models: string;
+  checkinStatusUrl: string;
+  checkinClaimUrl: string;
+  usageUrl: string;
 }
 
-export const EMPTY_DRAFT: Draft = { chat: '', models: '' };
+export const EMPTY_DRAFT: Draft = { chat: '', models: '', checkinStatusUrl: '', checkinClaimUrl: '', usageUrl: '' };
 
 export function PanelIcon(): React.ReactElement {
   return React.createElement(
@@ -191,6 +194,10 @@ export function PlatformRowView({
         : null,
       // 平台名旁边已经写了「需填地址」，这里就不再重复一个徽标。
       !row.modelSupported && row.verified ? React.createElement(Tag, { tone: 'warn' }, t('needsEndpoint')) : null,
+      // 上游要求客户端签名这类「插件做不到」的情况，明确标出来，不留空白。
+      row.checkinSupported === false && row.checkinUnavailableReason !== undefined
+        ? React.createElement(Tag, { tone: 'warn' }, t('checkinUnavailable'))
+        : null,
     ),
     // 套餐额度 / 账户余额明细排在徽标下面，弱化成一行小字。
     notes.length > 0
@@ -199,6 +206,9 @@ export function PlatformRowView({
           { className: 'mst-tirc__notes' },
           notes.map((note, index) => React.createElement('span', { key: index, className: 'mst-tirc__note' }, note)),
         )
+      : null,
+    row.checkinSupported === false && row.checkinUnavailableReason !== undefined
+      ? React.createElement('p', { className: 'mst-tirc__notes mst-tirc__muted' }, row.checkinUnavailableReason)
       : null,
     lastResult?.message !== undefined && lastResult.status !== 'claimed'
       ? React.createElement('p', { className: 'mst-tirc__result mst-tirc__muted' }, lastResult.message)
@@ -313,6 +323,24 @@ export function PlatformRowView({
             placeholder: row.defaultEndpoints.models || 'https://…/v1/models',
             onChange: (value: string) => onDraftChange({ models: value }),
           }),
+          React.createElement(Field, {
+            label: t('checkinStatusUrl'),
+            value: draft.checkinStatusUrl,
+            placeholder: row.checkinDefaults?.statusUrl || 'https://…/checkin/status',
+            onChange: (value: string) => onDraftChange({ checkinStatusUrl: value }),
+          }),
+          React.createElement(Field, {
+            label: t('checkinClaimUrl'),
+            value: draft.checkinClaimUrl,
+            placeholder: row.checkinDefaults?.claimUrl || 'https://…/checkin/claim',
+            onChange: (value: string) => onDraftChange({ checkinClaimUrl: value }),
+          }),
+          React.createElement(Field, {
+            label: t('usageUrl'),
+            value: draft.usageUrl,
+            placeholder: row.usageDefaultUrl || 'https://…/credits/summary',
+            onChange: (value: string) => onDraftChange({ usageUrl: value }),
+          }),
           React.createElement(
             'div',
             { className: 'mst-tirc__editorActions' },
@@ -326,20 +354,27 @@ export function PlatformRowView({
 
 /** 把一行现有的端点覆盖整理成草稿。 */
 export function draftFrom(row: PlatformRow): Draft {
+  const override = (row.overrides ?? {}) as Record<string, string | undefined>;
   return {
     chat: row.endpoints.chat === row.defaultEndpoints.chat ? '' : row.endpoints.chat,
     models: row.endpoints.models === row.defaultEndpoints.models ? '' : row.endpoints.models,
+    checkinStatusUrl: typeof override.statusUrl === 'string' ? override.statusUrl : '',
+    checkinClaimUrl: typeof override.claimUrl === 'string' ? override.claimUrl : '',
+    usageUrl: typeof override.usageUrl === 'string' ? override.usageUrl : '',
   };
 }
 
-/** 合并草稿到端口覆盖表。空字符串表示「用默认值」。 */
+/** 合并草稿到端点覆盖表。空字符串表示「用默认值」。 */
 export function applyDraft(overrides: Record<string, unknown>, id: string, draft: Draft): Record<string, unknown> {
   const next: Record<string, unknown> = { ...overrides };
-  const entry: Partial<Endpoints> = {};
+  const entry: Record<string, string> = {};
   if (draft.chat.trim() !== '') entry.chat = draft.chat.trim();
   if (draft.models.trim() !== '') entry.models = draft.models.trim();
+  if (draft.checkinStatusUrl.trim() !== '') entry.statusUrl = draft.checkinStatusUrl.trim();
+  if (draft.checkinClaimUrl.trim() !== '') entry.claimUrl = draft.checkinClaimUrl.trim();
+  if (draft.usageUrl.trim() !== '') entry.usageUrl = draft.usageUrl.trim();
 
-  if (entry.chat === undefined && entry.models === undefined) delete next[id];
+  if (Object.keys(entry).length === 0) delete next[id];
   else next[id] = entry;
   return next;
 }

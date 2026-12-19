@@ -66,9 +66,17 @@ export interface PlatformRow {
   description: string;
   verified: boolean;
   checkinSupported: boolean;
+  /** 平台不支持签到时，上游限制的具体原因（例如要求客户端签名）。 */
+  checkinUnavailableReason?: string;
+  /** 目录里的默认签到地址，配置面板用它当占位。 */
+  checkinDefaults?: { statusUrl: string; claimUrl: string };
+  /** 目录里的默认积分地址，配置面板用它当占位。 */
+  usageDefaultUrl?: string;
   modelSupported: boolean;
   endpoints: Endpoints;
   defaultEndpoints: Endpoints;
+  /** 当前保存的端点覆盖，配置面板用它回填。 */
+  overrides?: Record<string, unknown>;
   authMethods: AuthMethods;
   status: 'ready' | 'unconfigured';
   credential: CredentialState;

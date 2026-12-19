@@ -30,7 +30,10 @@ import {
   QINGYAN_MODELS,
 } from '../lib/adapters/qingyan-chat.mjs';
 import { creditLabel, ratesAreStale, ratesDay, readRates, writeRates, RATES_FILE } from '../lib/qingyan-rates.mjs';
+import { contextPressureBudget } from '../lib/context-limits.mjs';
 import { authMethodsOf, defaultAuthOf, extractTokenFromText, extractTraeLocalToken, parseOpenAiModels, parseTraeUsage, PLATFORMS } from '../lib/platforms/catalog.mjs';
+import { parseAutoclawUsage } from '../lib/platforms/autoclaw.mjs';
+import { minimaxSigningHeaders, parseMinimaxCheckinStatus, parseMinimaxUsage } from '../lib/platforms/minimax.mjs';
 import { parseWorkBuddyCheckinStatus, parseWorkBuddyUsage, workBuddyUsageBody } from '../lib/platforms/workbuddy.mjs';
 import {
   decodeJwtClaims,
@@ -179,7 +182,58 @@ console.log('[5] 平台目录与默认凭据方式');
 
   const mini = byId('minimax');
   check('MiniMax 对话地址是真实地址', /api\.minimax\.chat/.test(mini.endpoints.chat));
-  check('MiniMax 模型目录是真实地址', mini.endpoints.models === 'https://api.minimax.chat/v1/models');
+  check(
+    'MiniMax 模型目录指向 Code 客户端目录接口',
+    /code\.minimax\.cn\/minimax-cloud\/api\/v1\/config/.test(mini.endpoints.models),
+  );
+  check(
+    'MiniMax 签到已接入 Code 站点',
+    /code\.minimax\.cn\/minimax-cloud\/api\/v1\/signin\/status/.test(mini.checkin.statusUrl),
+  );
+  check(
+    'MiniMax 积分已接入 Code 站点',
+    /code\.minimax\.cn\/minimax-cloud\/api\/v1\/credit\/details/.test(mini.usage.url),
+  );
+  check(
+    'MiniMax 签到状态解析（已领今日）',
+    parseMinimaxCheckinStatus({ data: { days: [{ day_no: 1, points: 10, is_today: true, status: 3 }] } }).checkedIn === true,
+  );
+  check(
+    'MiniMax 签到状态解析（可领金额含奖励）',
+    parseMinimaxCheckinStatus({ data: { days: [{ day_no: 1, points: 10, bonus_points: 5, is_today: true, status: 2 }] } })
+      .credits === 15,
+  );
+  check(
+    'MiniMax 积分解析累加剩余额度',
+    parseMinimaxUsage({ details: [{ remaining_amount: '320.00' }, { remaining_amount: '80.00' }] }).total === 400,
+  );
+  check(
+    'MiniMax 积分解析忽略已用额度',
+    parseMinimaxUsage({ details: [{ remaining_amount: '0.00', consumed_amount: '1000.00' }] }).consumed === 1000,
+  );
+  const signHeaders = minimaxSigningHeaders('token', { pathname: '/p', query: 'client=desktop', body: '', now: 1700000000000 });
+  check(
+    'MiniMax 签名头是 32 位十六进制',
+    /^[0-9a-f]{32}$/.test(signHeaders['x-signature']) && /^[0-9a-f]{32}$/.test(signHeaders.yy),
+  );
+  check('MiniMax 用 Bearer 认证', signHeaders.authorization === 'Bearer token');
+
+  const auto = byId('autoclaw');
+  check(
+    'AutoClaw 积分已接入资产接口',
+    /agent-assetmgr\/api\/v2\/wallets\/credits\/summary/.test(auto.usage.url),
+  );
+  check(
+    'AutoClaw 签到如实标注客户端签名限制',
+    auto.checkin === null && typeof auto.checkinUnavailableReason === 'string' && auto.checkinUnavailableReason.includes('签名'),
+  );
+  check(
+    'AutoClaw 积分解析取总额',
+    parseAutoclawUsage({
+      code: 0,
+      data: { total_balance: 1200, paid: { balance: 800, used_amount: 200 }, reward: { balance: 400, used_amount: 100 } },
+    }).total === 1200,
+  );
 
   const tele = byId('teleagent');
   check('TeleAgent 指向星辰云网关', /agent\.teleai\.com\.cn/.test(tele.endpoints.chat));
@@ -845,6 +899,11 @@ console.log('[15] 智谱清言：对话适配器');
   check('每个模型都带上下文窗口', QINGYAN_MODELS.every((m) => Number.isInteger(m.contextWindow) && m.contextWindow > 0));
   check('DSH 的模型校验能过', (await provider.resolveModel('mst-qingyan', 'glm47')).id === 'glm47');
   check('目录给出上下文窗口', (await provider.resolveModel('mst-qingyan', 'glm47')).context?.contextWindow > 0);
+  check(
+    '清言窗口扣掉 DSH headroom 后仍有预算（否则切换必失败）',
+    QINGYAN_MODELS.every((m) => contextPressureBudget(m.contextWindow, m.maxTokens) >= 32_768),
+    String(contextPressureBudget(QINGYAN_MODELS[0].contextWindow, QINGYAN_MODELS[0].maxTokens)),
+  );
 
   // 请求体：单条消息不加角色标记，多轮才加。
   const single = buildQingyanRequestBody(

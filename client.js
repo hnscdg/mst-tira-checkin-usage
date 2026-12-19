@@ -113,7 +113,7 @@ function saveAuthMethod(authMethods) {
 
 // src-react/components.tsx
 var import_react = __toESM(require("react"), 1);
-var EMPTY_DRAFT = { chat: "", models: "" };
+var EMPTY_DRAFT = { chat: "", models: "", checkinStatusUrl: "", checkinClaimUrl: "", usageUrl: "" };
 function PanelIcon() {
   return import_react.default.createElement(
     "svg",
@@ -241,7 +241,9 @@ function PlatformRowView({
       // 状态徽标已经写了「今日已签」时，结果同样是「already」就不再重复一个。
       lastResult !== void 0 && !(lastResult.status === "already" && checkedIn) ? import_react.default.createElement(Tag, { tone: lastResult.status === "claimed" ? "ok" : "warn" }, rowResultLabel(lastResult.status, t)) : null,
       // 平台名旁边已经写了「需填地址」，这里就不再重复一个徽标。
-      !row.modelSupported && row.verified ? import_react.default.createElement(Tag, { tone: "warn" }, t("needsEndpoint")) : null
+      !row.modelSupported && row.verified ? import_react.default.createElement(Tag, { tone: "warn" }, t("needsEndpoint")) : null,
+      // 上游要求客户端签名这类「插件做不到」的情况，明确标出来，不留空白。
+      row.checkinSupported === false && row.checkinUnavailableReason !== void 0 ? import_react.default.createElement(Tag, { tone: "warn" }, t("checkinUnavailable")) : null
     ),
     // 套餐额度 / 账户余额明细排在徽标下面，弱化成一行小字。
     notes.length > 0 ? import_react.default.createElement(
@@ -249,6 +251,7 @@ function PlatformRowView({
       { className: "mst-tirc__notes" },
       notes.map((note, index) => import_react.default.createElement("span", { key: index, className: "mst-tirc__note" }, note))
     ) : null,
+    row.checkinSupported === false && row.checkinUnavailableReason !== void 0 ? import_react.default.createElement("p", { className: "mst-tirc__notes mst-tirc__muted" }, row.checkinUnavailableReason) : null,
     lastResult?.message !== void 0 && lastResult.status !== "claimed" ? import_react.default.createElement("p", { className: "mst-tirc__result mst-tirc__muted" }, lastResult.message) : null,
     auth !== void 0 && auth.status !== "idle" ? import_react.default.createElement(
       "div",
@@ -343,6 +346,24 @@ function PlatformRowView({
         placeholder: row.defaultEndpoints.models || "https://\u2026/v1/models",
         onChange: (value) => onDraftChange({ models: value })
       }),
+      import_react.default.createElement(Field, {
+        label: t("checkinStatusUrl"),
+        value: draft.checkinStatusUrl,
+        placeholder: row.checkinDefaults?.statusUrl || "https://\u2026/checkin/status",
+        onChange: (value) => onDraftChange({ checkinStatusUrl: value })
+      }),
+      import_react.default.createElement(Field, {
+        label: t("checkinClaimUrl"),
+        value: draft.checkinClaimUrl,
+        placeholder: row.checkinDefaults?.claimUrl || "https://\u2026/checkin/claim",
+        onChange: (value) => onDraftChange({ checkinClaimUrl: value })
+      }),
+      import_react.default.createElement(Field, {
+        label: t("usageUrl"),
+        value: draft.usageUrl,
+        placeholder: row.usageDefaultUrl || "https://\u2026/credits/summary",
+        onChange: (value) => onDraftChange({ usageUrl: value })
+      }),
       import_react.default.createElement(
         "div",
         { className: "mst-tirc__editorActions" },
@@ -353,9 +374,13 @@ function PlatformRowView({
   );
 }
 function draftFrom(row) {
+  const override = row.overrides ?? {};
   return {
     chat: row.endpoints.chat === row.defaultEndpoints.chat ? "" : row.endpoints.chat,
-    models: row.endpoints.models === row.defaultEndpoints.models ? "" : row.endpoints.models
+    models: row.endpoints.models === row.defaultEndpoints.models ? "" : row.endpoints.models,
+    checkinStatusUrl: typeof override.statusUrl === "string" ? override.statusUrl : "",
+    checkinClaimUrl: typeof override.claimUrl === "string" ? override.claimUrl : "",
+    usageUrl: typeof override.usageUrl === "string" ? override.usageUrl : ""
   };
 }
 function applyDraft(overrides, id, draft) {
@@ -363,7 +388,10 @@ function applyDraft(overrides, id, draft) {
   const entry = {};
   if (draft.chat.trim() !== "") entry.chat = draft.chat.trim();
   if (draft.models.trim() !== "") entry.models = draft.models.trim();
-  if (entry.chat === void 0 && entry.models === void 0) delete next[id];
+  if (draft.checkinStatusUrl.trim() !== "") entry.statusUrl = draft.checkinStatusUrl.trim();
+  if (draft.checkinClaimUrl.trim() !== "") entry.claimUrl = draft.checkinClaimUrl.trim();
+  if (draft.usageUrl.trim() !== "") entry.usageUrl = draft.usageUrl.trim();
+  if (Object.keys(entry).length === 0) delete next[id];
   else next[id] = entry;
   return next;
 }
@@ -729,6 +757,10 @@ var zh = {
   needsEndpoint: "\u672A\u586B\u8BF7\u6C42\u5730\u5740",
   chatUrl: "\u5BF9\u8BDD\u5730\u5740",
   modelsUrl: "\u6A21\u578B\u76EE\u5F55\u5730\u5740",
+  checkinStatusUrl: "\u7B7E\u5230\u72B6\u6001\u5730\u5740",
+  checkinClaimUrl: "\u7B7E\u5230\u9886\u53D6\u5730\u5740",
+  usageUrl: "\u79EF\u5206\u5730\u5740",
+  checkinUnavailable: "\u7B7E\u5230\u9700\u5728\u5BA2\u6237\u7AEF\u5B8C\u6210",
   authMethod: "\u51ED\u636E\u83B7\u53D6\u65B9\u5F0F",
   methodLocal: "\u672C\u5730\u5BA2\u6237\u7AEF",
   methodAuthorize: "\u6D4F\u89C8\u5668\u6388\u6743",
@@ -787,6 +819,10 @@ var en = {
   needsEndpoint: "No request URL yet",
   chatUrl: "Chat URL",
   modelsUrl: "Model list URL",
+  checkinStatusUrl: "Check-in status URL",
+  checkinClaimUrl: "Check-in claim URL",
+  usageUrl: "Credits URL",
+  checkinUnavailable: "Check in from the app",
   authMethod: "How to get the token",
   methodLocal: "Local client",
   methodAuthorize: "Browser authorization",
