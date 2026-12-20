@@ -23,7 +23,7 @@ DSH CLI 没有 `dsh plugin publish`。市场的唯一上架动作是：**向列�
 | 发布提交与标签 | ✅ `aa59345`（release: 0.3.3）+ 附注标签 `v0.3.3`，2026-12-20 已推送到 `origin/main`；历史：`8bb8598`（release: 0.3.1，2026-12-19 14:13 UTC） |
 | `docs/market/index-entry.json` | ✅ `publishTimestamp` 已填（1797671886580，0.3.0 发布时点）；0.3.1 / 0.3.2 / 0.3.3 未改索引中的版本条目（git 来源走 GitHub main） |
 | 市场 PR | 🟡 **PR #24828 已开且已同步 0.3.3 文案**：<https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/24828>（分支 `hnscdg:feat/mst-tira-032`，head `352a5b2`）——条目 YAML 更新到 0.3.3：移除 TeleAgent 模型接入（官方限制非客户端调用，有封号风险），商汤小浣熊仅签到与积分，并移除官方 dd10daff97 补的「注册 HTTP 路由未接入准入」披露说明（0.3.2 已声明 `engines.dsh >= 0.2.3`）。PR 标题已同步。原 PR #24392 已被官方关闭合入 |
-| npm publish | ⏳ **0.3.3 待发布**：账号 `hnscdg` 开启 `auth-and-writes` 2FA，`npm publish` 需要一次性密码（OTP）。命令：`npm publish --registry=https://registry.npmjs.org/ --otp=<6位码>`。已发布：0.3.2（2026-12-20 03:06 UTC，`dist-tags.latest` = `0.3.2`）、0.3.1（2026-12-19 14:18 UTC）、0.3.0（09:41 UTC）；另有占位版本 `0.0.0-stage`（`stub: true`）待 `npm deprecate` 清理 |
+| npm publish | ✅ 已发布 `mst-tira-checkin-usage@0.3.3`（2026-12-20，`dist-tags.latest` = `0.3.3`，`dsh.engines.dsh: ">=0.2.3"` 随包发布）。历史：0.3.2（2026-12-20 03:06 UTC）、0.3.1（2026-12-19 14:18 UTC）、0.3.0（09:41 UTC）均已发布；另有占位版本 `0.0.0-stage`（`stub: true`）待 `npm deprecate` 清理 |
 
 ## CI 会依次检查的 4 项
 
