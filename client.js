@@ -101,6 +101,9 @@ function cancelAuthorization(id) {
 function fetchSettings() {
   return request("settings");
 }
+function refreshLocal(id) {
+  return request(`refresh-local?id=${encodeURIComponent(id)}`, { method: "POST" });
+}
 function saveSettings(patch) {
   return request("settings", { method: "POST", body: JSON.stringify(patch) });
 }
@@ -529,6 +532,13 @@ function CheckinPage({ t }) {
     setBusy(id);
     setError(void 0);
     try {
+      const local = await refreshLocal(id);
+      if (local?.ok === true) {
+        setAuth((previous) => ({ ...previous, [id]: { status: "authorized", message: t("loginFromLocal") } }));
+        await load();
+        return;
+      }
+      setAuth((previous) => ({ ...previous, [id]: { status: "running", notice: { message: t("loginLocalFailed") } } }));
       const started = await startAuthorization(id);
       if (started?.started !== true) {
         setError(started?.message ?? "\u65E0\u6CD5\u5F00\u59CB\u6388\u6743");
@@ -536,7 +546,6 @@ function CheckinPage({ t }) {
         return;
       }
       openedUrls.current[id] = false;
-      setAuth((previous) => ({ ...previous, [id]: { status: "running" } }));
     } catch (cause) {
       const status = cause?.status;
       const message = status === 404 ? "\u5BBF\u4E3B\u8FD8\u5728\u8DD1\u65E7\u7248\u63D2\u4EF6\uFF1A\u91CD\u542F DSH \u540E\u518D\u70B9\u4E00\u6B21\uFF08\u4FA7\u680F\u518D\u6309 Ctrl+R \u5237\u65B0\uFF09" : cause instanceof Error ? cause.message : String(cause);
@@ -579,6 +588,9 @@ function CheckinPage({ t }) {
           setAuth((previous) => ({ ...previous, [key]: next }));
           if (next.notice?.url !== void 0) openUrl(key, next.notice.url);
           if (next.status === "authorized") void load();
+          else if (next.status === "cancelled" || next.status === "failed") {
+            setAuth((previous) => ({ ...previous, [key]: { ...next, message: `${next.message} ${t("loginHintReclient")}` } }));
+          }
         }).catch(() => {
         });
       }
@@ -812,6 +824,9 @@ var zh = {
   noCredentials: "\u672A\u914D\u7F6E\u51ED\u636E",
   login: "\u767B\u5F55",
   relogin: "\u91CD\u65B0\u767B\u5F55",
+  loginFromLocal: "\u5DF2\u4ECE\u672C\u5730\u5BA2\u6237\u7AEF\u8BFB\u53D6\u767B\u5F55\u6001",
+  loginLocalFailed: "\u672C\u5730\u5BA2\u6237\u7AEF\u767B\u5F55\u6001\u8BFB\u53D6\u5931\u8D25\uFF0C\u8BF7\u7C98\u8D34\u4EE4\u724C",
+  loginHintReclient: "\u672C\u5730\u4E0E\u7C98\u8D34\u5747\u672A\u83B7\u53D6\u5230\u767B\u5F55\u6001\uFF1A\u8BF7\u5728\u5BA2\u6237\u7AEF\u5185\u91CD\u65B0\u767B\u5F55\u540E\u518D\u8BD5",
   authOpenPage: "\u6253\u5F00\u9875\u9762",
   authSubmit: "\u63D0\u4EA4",
   authCancel: "\u53D6\u6D88",
@@ -879,6 +894,9 @@ var en = {
   noCredentials: "No credential",
   login: "Sign in",
   relogin: "Sign in again",
+  loginFromLocal: "Logged in from the local client",
+  loginLocalFailed: "Local client login could not be read; paste a token",
+  loginHintReclient: "Neither local nor pasted login worked: sign in again in the client app",
   authOpenPage: "Open page",
   authSubmit: "Submit",
   authCancel: "Cancel",

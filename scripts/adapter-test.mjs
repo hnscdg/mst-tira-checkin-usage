@@ -35,6 +35,7 @@ import { contextPressureBudget } from '../lib/context-limits.mjs';
 import { authMethodsOf, defaultAuthOf, extractTokenFromText, extractTraeLocalToken, parseOpenAiModels, parseTraeUsage, PLATFORMS } from '../lib/platforms/catalog.mjs';
 import { parseAutoclawUsage } from '../lib/platforms/autoclaw.mjs';
 import { minimaxSigningHeaders, parseMinimaxCheckinStatus, parseMinimaxUsage } from '../lib/platforms/minimax.mjs';
+import { findXhxTodayGrant, parseXhxBalance, parseXhxGrant, beijingDayKey } from '../lib/platforms/xiaohuanxiong.mjs';
 import { parseWorkBuddyCheckinStatus, parseWorkBuddyUsage, workBuddyUsageBody } from '../lib/platforms/workbuddy.mjs';
 import {
   decodeJwtClaims,
@@ -1283,6 +1284,70 @@ console.log('[17] 智谱清言：模型积分实测');
   check('模型名带上实测标签', labeled.find((model) => model.id === 'glm47')?.name === 'GLM-4.7 · 不扣积分', labeled[0]?.name);
   const plain = await createQingyanChatProvider({ credentialOf: async () => ({ token: 't' }) }).listModels();
   check('没有实测就不加标签', plain.find((model) => model.id === 'glm47')?.name === 'GLM-4.7', plain[0]?.name);
+}
+
+console.log('[18] 商汤小浣熊：签到与积分（不提供模型）');
+{
+  const spec = PLATFORMS.find((entry) => entry.id === 'xiaohuanxiong');
+  check('小浣熊已进目录', spec !== undefined);
+  check('小浣熊支持签到与积分', spec.checkin !== null && spec.usage !== null);
+  check('小浣熊积分走余额接口', /points\/v1\/balance/.test(spec.usage.url));
+  check('小浣熊签到用登录心跳', /devices_current_heartbeat/.test(spec.checkin.claimUrl));
+  check('小浣熊默认走授权粘贴', defaultAuthOf(spec) === 'authorize');
+  check('小浣熊不注册模型（官方限制非客户端调用）', spec.endpoints.chat === '' && spec.endpoints.models === '');
+
+  check('小浣熊凭据可从 cookie 取 xhx_token', parseXhxGrant('a=1; xhx_token=abc123; b=2')?.token === 'abc123');
+  check('小浣熊裸 token 也能解析', parseXhxGrant('abc123').token === 'abc123');
+  check('小浣熊 Bearer 前缀被去掉', parseXhxGrant('Bearer abc123').token === 'abc123');
+  check('小浣熊余额解析字符串积分', parseXhxBalance({ data: { available_points: '1200', enterprise_topup_points: '200' } }).available === 1200);
+
+  const now = Date.now();
+  const grantAt = (day) => new Date(day + 'T12:00:00+08:00').getTime();
+  const items = [
+    { biz_type: 'daily_grant', points: '300', grant_at: new Date(grantAt(beijingDayKey())).toISOString() },
+    { biz_type: 'daily_grant', points: '300', grant_at: new Date(grantAt(beijingDayKey(new Date(now - 26 * 3600 * 1000)))).toISOString() },
+  ];
+  const today = findXhxTodayGrant(items);
+  check('小浣熊今日到账按北京时间判定', today !== null && today.points === '300');
+  check('昨天的到账不算今天', findXhxTodayGrant([items[1]]) === null);
+
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url: String(url), method: init?.method, headers: init?.headers, body: init?.body });
+    const json = (payload, status = 200) =>
+      new Response(JSON.stringify(payload), { status, headers: { 'content-type': 'application/json' } });
+    if (String(url).includes('/points/v2/bills')) {
+      return json({ code: 0, data: { items: [{ biz_type: 'daily_grant', points: '300', grant_at: new Date(grantAt(beijingDayKey())).toISOString() }] } });
+    }
+    if (String(url).includes('/points/v1/balance')) {
+      return json({ code: 0, data: { available_points: '900', enterprise_topup_points: '100' } });
+    }
+    if (String(url).includes('devices_current_heartbeat')) return json({ code: 0 });
+    return json({ code: 400, message: 'unexpected' }, 400);
+  };
+  try {
+    const adapter = createDeclarativeAdapter(spec, {
+      credentialOf: async () => ({ token: 'xhx-token', source: 'authorization' }),
+    });
+    const status = await adapter.checkinStatus({ token: 'xhx-token' });
+    check('小浣熊签到状态读今日到账', status.checkedIn === true && status.credits === 300, JSON.stringify(status));
+    const statusCall = calls.find((call) => call.url.includes('/points/v2/bills'));
+    check('状态用 GET 且只读', statusCall.method === 'GET');
+    check('状态请求带 xhx_token cookie', statusCall.headers.cookie === 'xhx_token=xhx-token');
+
+    const claim = await adapter.claimCheckin({ token: 'xhx-token' });
+    check('心跳签到被识别为成功', claim.claimed === true && claim.credit === 300, JSON.stringify(claim));
+    const heartbeat = calls.find((call) => call.url.includes('devices_current_heartbeat'));
+    check('签到发的是登录心跳', heartbeat.method === 'POST' && heartbeat.body === '{}');
+    check('心跳带平台与设备号头', heartbeat.headers['x-client-platform'] === 'web' && typeof heartbeat.headers['x-client-device-id'] === 'string');
+
+    const usage = await adapter.usage({ token: 'xhx-token' });
+    check('小浣熊积分余额读得到', usage.total === 900 && usage.balance.cash === 100 && usage.balance.gift === 800, JSON.stringify(usage));
+    check('用量只打余额与流水两个接口', calls.filter((call) => /xiaohuanxiong\.com/.test(call.url)).length > 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 }
 
 console.log('');

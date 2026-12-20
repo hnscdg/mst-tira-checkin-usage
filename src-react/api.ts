@@ -65,6 +65,11 @@ export function fetchSettings(): Promise<Settings> {
   return request<Settings>('settings');
 }
 
+/** 登录按钮的第一步：只读本地客户端登录态（不发起授权流程）。 */
+export function refreshLocal(id: string): Promise<{ ok: boolean; source?: string; sourceLabel?: string }> {
+  return request(`refresh-local?id=${encodeURIComponent(id)}`, { method: 'POST' });
+}
+
 export function saveSettings(patch: Partial<Settings>): Promise<Settings> {
   return request<Settings>('settings', { method: 'POST', body: JSON.stringify(patch) });
 }

@@ -8,6 +8,7 @@ import {
   clearToken,
   fetchAuthorization,
   fetchSettings,
+  refreshLocal,
   fetchSummary,
   saveAuthMethod,
   saveOverrides,
@@ -150,11 +151,24 @@ export default function CheckinPage({ t }: { t: Translate }): React.ReactElement
     }
   };
 
-  /** 发起浏览器授权：面板自己当界面，登录就发生在面板里。 */
+  /**
+   * 登录按钮的三级顺序（与凭据链一致）：
+   * 1. 先读本地客户端登录态 —— 多数平台装了客户端就够，读到即刷新面板；
+   * 2. 读不到才走授权流程，让用户粘贴 token（查找本地 token 的兜底）；
+   * 3. 两条路都没拿到登录态时，提示去客户端重新登录。
+   */
   const login = async (id: string) => {
     setBusy(id);
     setError(undefined);
     try {
+      const local = await refreshLocal(id);
+      if (local?.ok === true) {
+        setAuth((previous) => ({ ...previous, [id]: { status: 'authorized', message: t('loginFromLocal') } }));
+        await load();
+        return;
+      }
+      // 本地读不到：提示粘贴 token，走授权兜底。
+      setAuth((previous) => ({ ...previous, [id]: { status: 'running', notice: { message: t('loginLocalFailed') } } }));
       const started = await startAuthorization(id);
       if (started?.started !== true) {
         setError(started?.message ?? '无法开始授权');
@@ -162,7 +176,6 @@ export default function CheckinPage({ t }: { t: Translate }): React.ReactElement
         return;
       }
       openedUrls.current[id] = false;
-      setAuth((previous) => ({ ...previous, [id]: { status: 'running' } }));
     } catch (cause) {
       const status = (cause as { status?: number })?.status;
       const message =
@@ -219,6 +232,10 @@ export default function CheckinPage({ t }: { t: Translate }): React.ReactElement
             setAuth((previous) => ({ ...previous, [key]: next }));
             if (next.notice?.url !== undefined) openUrl(key, next.notice.url);
             if (next.status === 'authorized') void load();
+            // 本地与粘贴两条路都没拿到登录态：提示去客户端重新登录。
+            else if (next.status === 'cancelled' || next.status === 'failed') {
+              setAuth((previous) => ({ ...previous, [key]: { ...next, message: `${next.message} ${t('loginHintReclient')}` } }));
+            }
           })
           .catch(() => {
             // 轮询失败不打断流程，下一次再试。

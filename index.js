@@ -276,6 +276,11 @@ export function apply(ctx) {
               return json(res, 200, registry.cancelAuthorization(target));
             }
 
+            if (req.method === 'POST' && path === 'refresh-local') {
+              if (id === '') return json(res, 400, { error: '缺少平台 id' });
+              return json(res, 200, await registry.refreshLocal(id));
+            }
+
             if (req.method === 'POST' && path === 'checkin') {
               if (id === '') return json(res, 400, { error: '缺少平台 id' });
               return json(res, 200, { row: await registry.checkin(id) });
