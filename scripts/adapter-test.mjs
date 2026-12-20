@@ -238,7 +238,7 @@ console.log('[5] 平台目录与默认凭据方式');
   );
 
   const tele = byId('teleagent');
-  check('TeleAgent 指向星辰云网关', /agent\.teleai\.com\.cn/.test(tele.endpoints.chat));
+  check('TeleAgent 不注册模型（官方限制非客户端调用）', tele.endpoints.chat === '' && tele.endpoints.models === '');
   check('TeleAgent 默认先读本地登录态', defaultAuthOf(tele) === 'local');
   check('TeleAgent 支持签到', tele.checkin !== null);
 }

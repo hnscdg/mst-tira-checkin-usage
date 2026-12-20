@@ -5,8 +5,8 @@
  * 而不是复用模块自己的代码 —— 复用只能证明代码没变，证明不了算法对。
  *
  * 覆盖：
- * 1. v1 两轮 HMAC 签名（TeleAgent）
- * 2. 积分 / 签到 / 额度 / 模型目录的解析
+ * 1. v1 两轮 HMAC 签名（协议记录；模型接入已停用，见下）
+ * 2. 积分 / 签到 / 额度的解析
  * 3. 凭据粘贴的多种写法与错误提示
  * 5. 目录接线与端到端签到（打桩 fetch）
  */
@@ -44,8 +44,6 @@ const {
   teleagentSigningKey,
 } = await import('../lib/platforms/teleagent.mjs');
 const { authMethodsOf, PLATFORMS } = await import('../lib/platforms/catalog.mjs');
-const { TELEAGENT_MODELS } = await import('../lib/platforms/teleagent.mjs');
-const { contextPressureBudget } = await import('../lib/context-limits.mjs');
 
 let passed = 0;
 let failed = 0;
@@ -250,7 +248,7 @@ section('[11] 目录接线');
   check('TeleAgent 有签到地址', typeof teleagent.checkin?.statusUrl === 'string' && teleagent.checkin.statusUrl.includes('checkDayTask'));
   check('TeleAgent 有领取地址', typeof teleagent.checkin?.claimUrl === 'string' && teleagent.checkin.claimUrl.includes('checkTask'));
   check('TeleAgent 有积分地址', typeof teleagent.usage?.url === 'string' && teleagent.usage.url.includes('userCenter'));
-  check('TeleAgent 对话地址是云网关', teleagent.endpoints.chat.includes('agent.teleai.com.cn'));
+  check('TeleAgent 不提供模型（非客户端调用有限流/封号风险）', teleagent.endpoints.chat === '' && teleagent.endpoints.models === '');
   check('TeleAgent 有本地来源', Array.isArray(teleagent.localPaths) && teleagent.localPaths.length > 0);
   check('TeleAgent 本地方式是首选', authMethodsOf(teleagent).includes('local'));
 
@@ -339,7 +337,7 @@ section('[12] 端到端签到（打桩）');
     check('TeleAgent 出现在面板里', teleagentSummary !== undefined && teleagentSummary.status === 'ready');
     check('TeleAgent 余额读得到', teleagentSummary?.usage?.total === 16034.51, String(teleagentSummary?.usage?.total));
     check('TeleAgent 支持签到', teleagentSummary?.checkinSupported === true);
-    check('TeleAgent 可接入模型', teleagentSummary?.modelSupported === true);
+    check('TeleAgent 不注册模型 provider', teleagentSummary?.modelSupported === false);
   } finally {
     globalThis.fetch = originalFetch;
   }
@@ -358,17 +356,6 @@ section('[13] 凭据形状与设备标识');
   const headers = await teleagentHeaders({ token: 'x', extra: {} });
   check('缺 installId 时自动补上', typeof headers['X-Superagent-Install-Id'] === 'string' && headers['X-Superagent-Install-Id'] === first.installId);
   check('带上 X-Token', headers['X-Token'] === 'x');
-}
-
-section('[14] 容量口径：窗口扣掉 DSH headroom 后仍有预算');
-{
-  const rows = [
-    ...TELEAGENT_MODELS.map((model) => ({ label: `teleagent/${model.id}`, ...model })),
-  ];
-  for (const row of rows) {
-    const budget = contextPressureBudget(row.contextWindow, row.maxTokens);
-    check(`${row.label} 有可用预算`, budget >= 32_768, String(budget));
-  }
 }
 
 section('[15] 星辰桌面客户端登录态（自解）');

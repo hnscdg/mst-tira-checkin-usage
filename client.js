@@ -598,6 +598,35 @@ function CheckinPage({ t }) {
     return () => window.clearInterval(timer);
   }, [auth, load]);
   const platforms = summary?.platforms ?? [];
+  const modelPlatforms = platforms.filter((row) => row.modelSupported);
+  const checkinOnlyPlatforms = platforms.filter((row) => !row.modelSupported);
+  const renderRow = (row) => import_react2.default.createElement(PlatformRowView, {
+    key: row.id,
+    row,
+    t,
+    busy: busy === row.id,
+    editing: editing === row.id,
+    draft,
+    lastResult: results[row.id],
+    onDraftChange: (patch) => setDraft((previous) => ({ ...previous, ...patch })),
+    onStartEdit: () => {
+      setEditing(row.id);
+      setDraft(draftFrom(row));
+    },
+    onCancelEdit: () => {
+      setEditing(void 0);
+      setDraft(EMPTY_DRAFT);
+    },
+    onSave: () => saveRow(row),
+    onClearToken: () => removeToken(row.id),
+    onCheckin: () => runOne(row.id),
+    onAuthMethod: (method) => setAuthMethod(row.id, method),
+    onLogin: () => login(row.id),
+    onAnswer: (value) => answer(row.id, value),
+    onCancelAuth: () => cancelAuth(row.id),
+    onOpenUrl: (url) => openUrl(row.id, url),
+    auth: auth[row.id]
+  });
   return import_react2.default.createElement(
     "div",
     { className: "mst-tirc" },
@@ -632,35 +661,20 @@ function CheckinPage({ t }) {
     import_react2.default.createElement(
       "div",
       { className: "mst-tirc__list" },
-      platforms.map(
-        (row) => import_react2.default.createElement(PlatformRowView, {
-          key: row.id,
-          row,
-          t,
-          busy: busy === row.id,
-          editing: editing === row.id,
-          draft,
-          lastResult: results[row.id],
-          onDraftChange: (patch) => setDraft((previous) => ({ ...previous, ...patch })),
-          onStartEdit: () => {
-            setEditing(row.id);
-            setDraft(draftFrom(row));
-          },
-          onCancelEdit: () => {
-            setEditing(void 0);
-            setDraft(EMPTY_DRAFT);
-          },
-          onSave: () => saveRow(row),
-          onClearToken: () => removeToken(row.id),
-          onCheckin: () => runOne(row.id),
-          onAuthMethod: (method) => setAuthMethod(row.id, method),
-          onLogin: () => login(row.id),
-          onAnswer: (value) => answer(row.id, value),
-          onCancelAuth: () => cancelAuth(row.id),
-          onOpenUrl: (url) => openUrl(row.id, url),
-          auth: auth[row.id]
-        })
-      )
+      modelPlatforms.length > 0 ? import_react2.default.createElement(
+        "div",
+        { className: "mst-tirc__group mst-tirc__group--model" },
+        import_react2.default.createElement("div", { className: "mst-tirc__groupTitle" }, t("groupModel")),
+        import_react2.default.createElement("p", { className: "mst-tirc__groupHint" }, t("groupModelHint"))
+      ) : null,
+      modelPlatforms.map(renderRow),
+      checkinOnlyPlatforms.length > 0 ? import_react2.default.createElement(
+        "div",
+        { className: "mst-tirc__group mst-tirc__group--checkin" },
+        import_react2.default.createElement("div", { className: "mst-tirc__groupTitle" }, t("groupCheckinOnly")),
+        import_react2.default.createElement("p", { className: "mst-tirc__groupHint" }, t("groupCheckinOnlyHint"))
+      ) : null,
+      checkinOnlyPlatforms.map(renderRow)
     ),
     import_react2.default.createElement(
       "div",
@@ -815,6 +829,10 @@ var zh = {
   notCheckedIn: "\u4ECA\u65E5\u672A\u7B7E",
   checkinSupported: "\u652F\u6301\u7B7E\u5230",
   modelSupported: "\u53EF\u63A5\u5165\u6A21\u578B",
+  groupModel: "\u53EF\u63A5\u5165\u6A21\u578B",
+  groupModelHint: "\u4EE5\u4E0B\u5E73\u53F0\u53EF\u6CE8\u518C\u4E3A DSH \u6A21\u578B\uFF0C\u540C\u65F6\u652F\u6301\u7B7E\u5230\u4E0E\u79EF\u5206\u3002",
+  groupCheckinOnly: "\u4EC5\u7B7E\u5230\u4E0E\u79EF\u5206",
+  groupCheckinOnlyHint: "\u4EE5\u4E0B\u5E73\u53F0\u4E0D\u63D0\u4F9B\u6A21\u578B\uFF08\u5B98\u65B9\u9650\u5236\u975E\u5BA2\u6237\u7AEF\u8C03\u7528\uFF0C\u7EE7\u7EED\u4F7F\u7528\u6709\u5C01\u53F7\u98CE\u9669\uFF09\uFF0C\u53EA\u505A\u7B7E\u5230\u4E0E\u79EF\u5206\u67E5\u770B\u3002",
   autoCheckin: "\u81EA\u52A8\u7B7E\u5230",
   autoCheckinHint: "\u9ED8\u8BA4\u5173\u95ED\u3002\u5F00\u542F\u540E\u6BCF 8 \u5C0F\u65F6\u68C0\u67E5\u4E00\u6B21\uFF0C\u5F53\u5929\u7B7E\u5B8C\u5C31\u4E0D\u518D\u8BF7\u6C42\u4E0A\u6E38\u3002",
   loading: "\u8BFB\u53D6\u4E2D\u2026",
@@ -885,6 +903,10 @@ var en = {
   notCheckedIn: "Not checked in today",
   checkinSupported: "Check-in supported",
   modelSupported: "Model access",
+  groupModel: "Model access",
+  groupModelHint: "These platforms register as DSH models and also support check-in and credits.",
+  groupCheckinOnly: "Check-in & credits only",
+  groupCheckinOnlyHint: "These platforms do not offer model access (the vendors restrict non-client calls and risk account bans); check-in and credits only.",
   autoCheckin: "Automatic check-in",
   autoCheckinHint: "Off by default. When on, checks every 8 hours and stops calling upstream once today is done.",
   loading: "Loading\u2026",
@@ -965,6 +987,14 @@ var CSS = `
 .mst-tirc__btn--ghost:hover:not(:disabled) { color: var(--mst-warn); background: transparent; }
 
 .mst-tirc__list { display: flex; flex-direction: column; gap: 10px; }
+
+/* \u5206\u7EC4\uFF1A\u53EF\u7528\u6A21\u578B\u7684\u5728\u4E0A\uFF0C\u7EAF\u7B7E\u5230\u7684\u5728\u4E0B\uFF1B\u6807\u9898\u6761\u672C\u8EAB\u4E0D\u5360\u5361\u7247\u6837\u5F0F\u3002 */
+.mst-tirc__group { display: flex; flex-direction: column; gap: 2px; }
+.mst-tirc__group--checkin { margin-top: 4px; padding-top: 6px; border-top: 1px dashed var(--mst-line); }
+.mst-tirc__groupTitle { font-weight: 600; font-size: 13px; }
+.mst-tirc__group--model .mst-tirc__groupTitle { color: var(--mst-accent); }
+.mst-tirc__group--checkin .mst-tirc__groupTitle { color: var(--mst-muted); }
+.mst-tirc__groupHint { color: var(--mst-muted); font-size: 12px; margin: 0 0 4px; }
 
 /* \u6BCF\u4E2A\u5E73\u53F0\u4E00\u5F20\u5361\u7247\uFF1A\u6B63\u6587\u5168\u5BBD\uFF0C\u64CD\u4F5C\u7EDF\u4E00\u6536\u5728\u5E95\u90E8\u4E00\u884C\u3002 */
 .mst-tirc__row {

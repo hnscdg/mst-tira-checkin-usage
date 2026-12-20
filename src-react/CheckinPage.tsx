@@ -246,6 +246,38 @@ export default function CheckinPage({ t }: { t: Translate }): React.ReactElement
   }, [auth, load]);
 
   const platforms: PlatformRow[] = summary?.platforms ?? [];
+  // 能注册模型的平台在上，只能签到/查积分的在下；两组之间用标题和说明区分。
+  const modelPlatforms = platforms.filter((row) => row.modelSupported);
+  const checkinOnlyPlatforms = platforms.filter((row) => !row.modelSupported);
+
+  const renderRow = (row: PlatformRow) =>
+    React.createElement(PlatformRowView, {
+      key: row.id,
+      row,
+      t,
+      busy: busy === row.id,
+      editing: editing === row.id,
+      draft,
+      lastResult: results[row.id],
+      onDraftChange: (patch: Partial<Draft>) => setDraft((previous) => ({ ...previous, ...patch })),
+      onStartEdit: () => {
+        setEditing(row.id);
+        setDraft(draftFrom(row));
+      },
+      onCancelEdit: () => {
+        setEditing(undefined);
+        setDraft(EMPTY_DRAFT);
+      },
+      onSave: () => saveRow(row),
+      onClearToken: () => removeToken(row.id),
+      onCheckin: () => runOne(row.id),
+      onAuthMethod: (method: AuthMethod) => setAuthMethod(row.id, method),
+      onLogin: () => login(row.id),
+      onAnswer: (value: string) => answer(row.id, value),
+      onCancelAuth: () => cancelAuth(row.id),
+      onOpenUrl: (url: string) => openUrl(row.id, url),
+      auth: auth[row.id],
+    });
 
   return React.createElement(
     'div',
@@ -283,35 +315,24 @@ export default function CheckinPage({ t }: { t: Translate }): React.ReactElement
     React.createElement(
       'div',
       { className: 'mst-tirc__list' },
-      platforms.map((row) =>
-        React.createElement(PlatformRowView, {
-          key: row.id,
-          row,
-          t,
-          busy: busy === row.id,
-          editing: editing === row.id,
-          draft,
-          lastResult: results[row.id],
-          onDraftChange: (patch: Partial<Draft>) => setDraft((previous) => ({ ...previous, ...patch })),
-          onStartEdit: () => {
-            setEditing(row.id);
-            setDraft(draftFrom(row));
-          },
-          onCancelEdit: () => {
-            setEditing(undefined);
-            setDraft(EMPTY_DRAFT);
-          },
-          onSave: () => saveRow(row),
-          onClearToken: () => removeToken(row.id),
-          onCheckin: () => runOne(row.id),
-          onAuthMethod: (method: AuthMethod) => setAuthMethod(row.id, method),
-          onLogin: () => login(row.id),
-          onAnswer: (value: string) => answer(row.id, value),
-          onCancelAuth: () => cancelAuth(row.id),
-          onOpenUrl: (url: string) => openUrl(row.id, url),
-          auth: auth[row.id],
-        }),
-      ),
+      modelPlatforms.length > 0
+        ? React.createElement(
+            'div',
+            { className: 'mst-tirc__group mst-tirc__group--model' },
+            React.createElement('div', { className: 'mst-tirc__groupTitle' }, t('groupModel')),
+            React.createElement('p', { className: 'mst-tirc__groupHint' }, t('groupModelHint')),
+          )
+        : null,
+      modelPlatforms.map(renderRow),
+      checkinOnlyPlatforms.length > 0
+        ? React.createElement(
+            'div',
+            { className: 'mst-tirc__group mst-tirc__group--checkin' },
+            React.createElement('div', { className: 'mst-tirc__groupTitle' }, t('groupCheckinOnly')),
+            React.createElement('p', { className: 'mst-tirc__groupHint' }, t('groupCheckinOnlyHint')),
+          )
+        : null,
+      checkinOnlyPlatforms.map(renderRow),
     ),
 
     React.createElement(

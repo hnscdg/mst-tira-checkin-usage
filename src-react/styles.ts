@@ -49,6 +49,14 @@ export const CSS = `
 
 .mst-tirc__list { display: flex; flex-direction: column; gap: 10px; }
 
+/* 分组：可用模型的在上，纯签到的在下；标题条本身不占卡片样式。 */
+.mst-tirc__group { display: flex; flex-direction: column; gap: 2px; }
+.mst-tirc__group--checkin { margin-top: 4px; padding-top: 6px; border-top: 1px dashed var(--mst-line); }
+.mst-tirc__groupTitle { font-weight: 600; font-size: 13px; }
+.mst-tirc__group--model .mst-tirc__groupTitle { color: var(--mst-accent); }
+.mst-tirc__group--checkin .mst-tirc__groupTitle { color: var(--mst-muted); }
+.mst-tirc__groupHint { color: var(--mst-muted); font-size: 12px; margin: 0 0 4px; }
+
 /* 每个平台一张卡片：正文全宽，操作统一收在底部一行。 */
 .mst-tirc__row {
   display: flex;
