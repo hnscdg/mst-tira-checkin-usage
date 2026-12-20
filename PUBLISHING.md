@@ -22,7 +22,7 @@ DSH CLI 没有 `dsh plugin publish`。市场的唯一上架动作是：**向列�
 | 仓库 topic `dsh-plugin` | ✅ 已设置 |
 | 发布提交与标签 | ✅ `8bb8598`（release: 0.3.1）+ 附注标签 `v0.3.1`，2026-12-19 14:13 UTC 推送 |
 | `docs/market/index-entry.json` | ✅ `publishTimestamp` 已填（1797671886580，0.3.0 发布时点）；0.3.1 未改索引中的版本条目（git 来源走 GitHub main） |
-| 市场 PR | 🟡 **新 PR 已开**：<https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/24828>（分支 `hnscdg:feat/mst-tira-032`）——条目 YAML 更新到 0.3.2：补回商汤小浣熊（仅签到与积分，不提供模型），并移除官方 dd10daff97 补的「注册 HTTP 路由未接入准入」披露说明（0.3.2 已声明 `engines.dsh >= 0.2.3` 并发布 npm）。原 PR #24392 已被官方关闭合入 |
+| 市场 PR | 🟡 **新 PR 已开且无冲突**：<https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/24828>（分支 `hnscdg:feat/mst-tira-032`）——条目 YAML 更新到 0.3.2：补回商汤小浣熊（仅签到与积分，不提供模型），并移除官方 dd10daff97 补的「注册 HTTP 路由未接入准入」披露说明（0.3.2 已声明 `engines.dsh >= 0.2.3` 并发布 npm）。曾因分支基于 fork 旧 main 与官方 dd10daff97 冲突，已变基到官方 main 之上（mergeable: clean，diff 为条目文件 modified +7/−7）。原 PR #24392 已被官方关闭合入 |
 | npm publish | ✅ 已发布 `mst-tira-checkin-usage@0.3.2`（2026-12-20 03:06 UTC，`dist-tags.latest` = `0.3.2`，`dsh.engines.dsh: ">=0.2.3"` 随包发布）。0.3.1（2026-12-19 14:18 UTC）、0.3.0（09:41 UTC）均已发布；另有占位版本 `0.0.0-stage`（`stub: true`）待 `npm deprecate` 清理 |
 
 ## CI 会依次检查的 4 项
