@@ -2,6 +2,24 @@
 
 本文件记录插件的重要变更；版本号遵循语义化版本。
 
+## [0.4.0] - 2026-12-21
+
+### 移除
+
+- **移除 TeleAgent（星辰 / 中国电信）通道**：该通道的第三方调用触发上游风控，账号被
+  限制 / 封停。为避免继续触发平台风控、保住账号可用，删除平台目录项、`mst-teleagent`
+  模型 provider、注册表分支，以及 `lib/platforms/teleagent.mjs` 与
+  `lib/adapters/teleagent-chat.mjs`；并已就此向平台提交书面说明与保证书。
+  其余平台（Trae / WorkBuddy / MiniMax Code / DuMate / AutoClaw / 智谱清言 / 商汤小浣熊）不受影响。
+
+### 修复
+
+- **AutoClaw「已登录但积分报用户未登录」**：客户端升级 / 双版本并存时，插件只读旧目录
+  `%APPDATA%\AutoClaw-official\accounts\*.enc`（access token 已过期），实际在用的
+  `%APPDATA%\AutoClaw\auth.json` 读不到；且该 token 自带 `Bearer ` 前缀又被拼一层，
+  上游回 `410000`。现在两个目录都读、`account-credentials.enc` 与 `auth.json`/`token-cache.json`
+  两种格式都解，按 JWT `exp` 优先选未过期的令牌。
+
 ## [0.3.3] - 2026-12-20
 
 ### 移除

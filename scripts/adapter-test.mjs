@@ -237,10 +237,6 @@ console.log('[5] 平台目录与默认凭据方式');
     }).total === 1200,
   );
 
-  const tele = byId('teleagent');
-  check('TeleAgent 不注册模型（官方限制非客户端调用）', tele.endpoints.chat === '' && tele.endpoints.models === '');
-  check('TeleAgent 默认先读本地登录态', defaultAuthOf(tele) === 'local');
-  check('TeleAgent 支持签到', tele.checkin !== null);
 }
 
 console.log('[5c] Trae：通道与错误分类');
@@ -794,11 +790,11 @@ console.log('[12] 面板路由：登录按钮打进来会发生什么');
     check('清言在摘要里已配置', qingyan?.status === 'ready', qingyan?.status);
 
     // 取消路径：发起后立刻取消，不应留下卡住的尝试。
-    await fetch(`${base}/authorize?id=teleagent`, { method: 'POST' });
+    await fetch(`${base}/authorize?id=trae`, { method: 'POST' });
     await new Promise((resolve) => setTimeout(resolve, 0));
-    const cancelled = await fetch(`${base}/authorize/cancel`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: 'teleagent' }) });
+    const cancelled = await fetch(`${base}/authorize/cancel`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: 'trae' }) });
     check('取消返回 200', cancelled.status === 200, String(cancelled.status));
-    const after = await (await fetch(`${base}/authorize?id=teleagent`)).json();
+    const after = await (await fetch(`${base}/authorize?id=trae`)).json();
     check('取消后状态是已取消', after?.status === 'cancelled', JSON.stringify(after));
 
     // 未知平台要报清楚，而不是静默。
@@ -1123,7 +1119,7 @@ console.log('[15b] BaseChatAdapter：正文里的工具标记还原（WorkBuddy 
 console.log('[15c] WorkBuddy：DSH 扁平 tools 必须重映射成 OpenAI 形状');
 {
   // 实测：扁平形状上游虽回 200，但模型退化（狂发工具调用、0 正文、finish=length），
-  // 表现为「一个请求就截断」。与 declarative / teleagent / trae 适配器同一口径。
+  // 表现为「一个请求就截断」。与 declarative / trae 适配器同一口径。
   const originalFetch = globalThis.fetch;
   const sent = [];
   globalThis.fetch = async (url, init) => {

@@ -2,7 +2,7 @@
 
 DSH 侧栏插件：**一个面板里查看各平台的签到与积分，并选用已接入平台的模型**。
 
-支持平台：Trae、WorkBuddy、MiniMax Code、TeleAgent、DuMate、AutoClaw、智谱清言。
+支持平台：Trae、WorkBuddy、MiniMax Code、DuMate、AutoClaw、智谱清言。
 
 ## 安装
 
@@ -40,19 +40,17 @@ dsh plugin --profile web add mst-tira-checkin-usage
 | WorkBuddy | `copilot.tencent.com/v2/chat/completions` | `copilot.tencent.com/v3/config` | 复用 `dsh-connect-workbuddy` 的本地凭据库 → 浏览器授权 |
 | MiniMax Code | `api.minimax.chat/v1/text/chatcompletion_v2` | `code.minimax.cn/minimax-cloud/api/v1/config?client=desktop` | 本地客户端（登录态读 `~/.minimax/auth`） → 浏览器授权 |
 | 智谱清言 | `chatglm.cn/chatglm/backend-api/assistant/stream`（网页版私有协议） | 插件内置（上游无目录接口） | 本地客户端（读客户端 cookie） |
-| TeleAgent | **不提供**（官方限制非客户端调用模型） | **不提供** | 星辰桌面客户端（登录态自解）→ 凭据库 → 浏览器授权 |
 | DuMate | 需填（积分与签到已接 BCE 控制台；模型接入在下一阶段） | 需填 | 本地客户端（读客户端 cookie） → 浏览器授权 |
 | AutoClaw | 需填（本地 Agent 消费模型，不对外提供接口；可指向 Z.ai 兼容地址） | 需填 | 本地客户端（自动解 safeStorage 凭据） → 浏览器授权 |
 | 商汤小浣熊 | **不提供**（官方限制非客户端调用模型） | **不提供** | 浏览器授权（粘贴 `xhx_token`） |
 
-Trae / WorkBuddy / 智谱清言的签到、积分与模型，以及 DuMate、TeleAgent、商汤小浣熊的签到与积分由本插件实现接口逻辑。**WorkBuddy 的本地自动登录复用 `dsh-connect-workbuddy` 写入的凭据库**；也可在面板里手动提供登录态：
+Trae / WorkBuddy / 智谱清言 的签到、积分与模型，以及 DuMate 的签到与积分、商汤小浣熊的签到与积分由本插件实现接口逻辑。**WorkBuddy 的本地自动登录复用 `dsh-connect-workbuddy` 写入的凭据库**；也可在面板里手动提供登录态：
 - Trae：从本机客户端 `storage.json` 解密登录态，走 `llm_utils_chat` 私有 SSE 协议。
   本账号的 SOLO 聊天通道目前被上游限流，所有 function 一律 `4011`（实证见下文
   「Trae 为什么发不出消息」）；插件不自动重试，并把 `4011` / `1001` / `1005` 分别报成
   「账号级限流」「鉴权失败」「套餐限制」。签到与模型目录走的是别的接口，不受影响。
 - WorkBuddy：从 `~/.dsh/workbuddy-vault/<region>/<accountId>.json` 读取另一插件保存的登录态，令牌临期时尝试刷新并写回凭据库；对话走 `/v2/chat/completions`；
 - 智谱清言：读清言客户端 cookie 里的登录态，走网页版自己的 `assistant/stream` 私有协议；
-- TeleAgent：直接解星辰桌面客户端落盘的登录态（AES-GCM + DPAPI），只用来调签到与积分的业务接口（**不提供模型**，理由见下节）；
 - DuMate：读千帆桌面客户端落盘的会话 cookie（AES-GCM 自解），走 BCE 控制台的积分接口；
 - MiniMax Code：读客户端 `~/.minimax/auth` 的 OAuth 登录态，按客户端同款签名头
   （`x-signature` + `yy`）调 `code.minimax.cn` 的签到与积分明细接口；
@@ -64,7 +62,7 @@ Trae / WorkBuddy / 智谱清言的签到、积分与模型，以及 DuMate、Tel
   （`/api/web/auth/v1/devices_current_heartbeat`）确认每日额度到账并把有效期续到 7 天。
 
 模型注册为 `mst-trae` / `mst-workbuddy` / `mst-qingyan`，在「设置 → 模型」里选用。
-TeleAgent、商汤小浣熊**不注册模型**（理由见各自小节）。
+商汤小浣熊**不注册模型**（理由见下节）。
 
 ## 智谱清言：签到与积分
 
@@ -162,47 +160,12 @@ AgentMore / 群聊 / 伙伴任务，而且按 token 用量算，上游不按模�
 （原先每 5 分钟一次，加上自动签到后一天近 300 次请求，是上游判定「异常调用」的直接原因）。
 当前 provider 没有可用积分数据时不显示余额。
 
-## TeleAgent：每日打卡与积分（不提供模型）
+## TeleAgent 通道：已移除
 
-中国电信星辰超级智能体。插件只接**签到与积分**，不注册模型。
-
-**为什么不提供模型**：官方对非客户端请求做了限制——从插件这类非官方客户端调用
-星辰的模型接口，会被限流甚至封号。积分查询与每日打卡走的是只认 `X-Token` 的
-业务接口，低频只读，不触发该限制，所以代为签到与查积分保留；**模型使用请下载
-官方 App / 客户端**，本插件不再注册它的模型 provider。
-
-| 条目 | 凭据 | 能做什么 |
-| --- | --- | --- |
-| TeleAgent | 星辰登录态（`<tenant>:<JWT>`） | 每日打卡领 100 积分、积分余额与套餐 |
-
-**登录态怎么来**：三条路，插件按顺序都会试。
-
-1. **星辰桌面客户端（默认）** —— 本机装了官方桌面客户端（v3.x）并且登录过的话，
-   插件直接解它落盘的登录态：`~/.local/share/TeleAgent`（客户端自定义的 userData）
-   里 `users/<账号>/app-auth/token.json` 的 `encryptedToken` 是 Chromium os_crypt
-   `v10` 格式（AES-256-GCM），密钥在 `Local State` 里由 DPAPI 保护 ——
-   插件在 Node 里解 AES-GCM、借 PowerShell 解 DPAPI，**不驱动客户端**。
-   设备身份（installId/deviceId）也用客户端自己的 `app-auth/device-meta.json`，
-   和真实客户端一致，不容易撞风控。客户端重新登录 / 令牌轮换后自动跟随
-   （按 token.json 的修改时间缓存，平时不重复跑 DPAPI）。
-2. **其它 DSH 插件写下的记录** —— 装过 `dsh-connect-teleagent` / `dsh-codearts-auth`
-   的话，它们的登录态写在 `~/.dsh/.credentials.yaml` 里，插件直接复用。
-   没有现成设备标识时，插件会自己生成并持久化一个（installId）：它是设备身份
-   不是机密，换掉等于换了一台机器，会提高上游风控命中率，所以生成一次就固定。
-3. **浏览器授权** —— 点平台行上的「登录」，插件会打开 <https://www.teleai.com.cn/>，
-   并在面板里弹出输入框等你贴令牌。接受三种写法：
-
-   - `token` —— 裸令牌（`<tenant>:<JWT>` 或纯 JWT）
-   - `token|device_id|install_id` —— 三段，用 `|` 分隔（后两段可省）
-   - 整条回调链接，包括 `teleai-cowork://auth?token=…` 这条 deeplink
-
-   ⚠️ 官方客户端用 `teleai-cowork://` 协议取走 token，**地址栏里本来就没有 token**。
-   只有 `code` 的回调地址是死路：插件会明确告诉你下一步（在 Network 面板勾选
-   「保留日志」，找到 `cowork/auth?code=…` 那条请求的 Location 或响应体），
-   而不是笼统地报「没找到 token」。
-
-**每日打卡**：官方口径是「每日打卡另获 100 积分」。插件读每日任务面板判断今天领没领，
-再调幂等的领取接口确认；面板上的「签到」按钮点一下就会领，积分余额同步显示。
+**TeleAgent（星辰 / 中国电信）不再接入**：该通道的第三方调用触发上游风控，账号被
+限制 / 封停。为避免继续触发平台风控、保住账号可用，插件删除了整条通道——平台目录项、
+`mst-teleagent` 模型 provider、注册表分支，以及 `lib/platforms/teleagent.mjs` 与
+`lib/adapters/teleagent-chat.mjs`；并已就此向平台提交书面说明与保证书。其余平台不受影响。
 
 ## DuMate（百度搭子）：每日登录签到与积分
 
@@ -356,7 +319,7 @@ DSH 的 `compaction-basic` 在切换模型前先算「还剩多少容量」：
 
 预算 ≤ 0 时直接拒绝切换（`MODEL_SWITCH_COMPACTION_FAILED`，界面提示「无法切换模型」），
 预算太小则连系统提示都装不下（`no safe compaction range`）。此前清言声明 65536
-（正好等于 headroom），模型因而切不过去。
+（正好等于 headroom），所以清言的模型一个都切不过去。
 
 现在内置模型表统一声明 **128K 窗口 + 8K 输出**（`lib/context-limits.mjs`）：
 扣掉 headroom 后仍有 57344 的预算，压缩阈值也仍落在上游真实窗口（64K/100K/128K）
@@ -394,7 +357,6 @@ lib/credentials/chain.mjs       三级回退 + 授权流程注册
 lib/platforms/catalog.mjs       平台目录（数据 + 解析函数）
 lib/platforms/workbuddy.mjs     WorkBuddy 登录态与签到动作
 lib/platforms/qingyan.mjs       清言网页版：签名、签到、积分流水、令牌续期
-lib/platforms/teleagent.mjs     星辰登录态、签到、积分（模型签名仅作协议记录）
 lib/platforms/dumate.mjs        百度搭子：BCE 控制台 cookie、签到、积分
 lib/qingyan-rates.mjs        清言模型积分消耗：实测与缓存
 lib/registry.mjs          注册表：装配、汇总、签到、模型注册
@@ -436,7 +398,7 @@ node scripts/probe-workbuddy-chat.mjs                             # A/B 对比�
    标记还会随 text-delta 实时闪给用户。修复：所有适配器传 gate，声明工具时正文先攒包。
 2. **扁平 tools 透传**：`workbuddy-chat.mjs` 把 DSH 的扁平 tools（`{name, description, parameters}`）
    原样发上游，上游要 OpenAI 形状。实测扁平形状回 200 但模型退化（狂发工具调用、
-   0 正文、`finish=length`）——就是「一个请求然后截断」。修复：与 declarative/teleagent/trae 同一口径重映射。
+   0 正文、`finish=length`）——就是「一个请求然后截断」。修复：与 declarative/trae 同一口径重映射。
 
 实测：修复后 `deepseek-v4.1-flash` 普通问答 ~1.4s 返回（finish=stop），带工具声明时正常
 产出 `get_weather({"city":"上海"})` 结构化调用（finish=tool-calls），长回答 423 字完整无截断。
@@ -490,19 +452,9 @@ DSH 运行时从磁盘加载 `client.js` 并占住写锁（EPERM），此时 `np
 
 ## 版本说明
 
-当前版本 **0.3.3**（2026-12-20）：
+当前版本 **0.3.1**（2026-12-19）：
 
 本版变更：
-
-- **移除 TeleAgent 的模型使用**：官方对非客户端调用模型有限流/封号风险，
-  不再注册 `mst-teleagent` provider；签到与积分保留，模型请用官方 App。
-- **面板平台列表按能力分组**：可接入模型的在上组、仅签到/积分的在下组，
-  各自带说明，避免把不提供模型的平台误当成"待配置模型"。
-
-0.3.2（2026-12-20）：重新接入商汤小浣熊的签到与积分（不提供模型），
-修复「登录」按钮对本地优先平台形同虚设的问题（三级顺序：先本地 → 再粘贴 → 再提示客户端重登）。
-
-0.3.1（2026-12-19）本版变更：
 
 - **移除商汤小浣熊通道**：官方已回封账号，继续接入没有意义。删除平台目录项、
   provider 注册与 `lib/platforms/xiaohuanxiong.mjs`；注册表里的 restricted 冷却机制

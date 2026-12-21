@@ -29,9 +29,6 @@ process.env.APPDATA = testAppData;
 
 const testHome = await mkdtemp(join(tmpdir(), 'mst-tira-home-'));
 process.env.DSH_HOME = testHome;
-// 本机若装了星辰客户端并登录过，registry 会解析到真实登录态并在 summary 里
-// 发真实请求——测试里把客户端目录指到不存在的路径，禁用这条本地路。
-process.env.TELEAGENT_CLIENT_DATA_DIR = join(testHome, 'no-teleagent-client');
 
 const {
   DUMATE_CONSOLE_BASE,

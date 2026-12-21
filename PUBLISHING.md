@@ -107,7 +107,7 @@ DSH 0.2.1+ 可以在「插件 → 索引源」里加自建的 format-1 索引源
 
 ## 安全口径
 
-这个插件会读本机桌面客户端（Trae / MiniMax Code / 智谱清言 / TeleAgent / DuMate / AutoClaw）
+这个插件会读本机桌面客户端（Trae / MiniMax Code / 智谱清言 / DuMate / AutoClaw）
 已保存的登录态、`dsh-connect-workbuddy` 的本地凭据库，以及面板里手动粘贴的令牌，
 并在 DSH 里注册模型 provider。市场有 capability 扫描（fs-read / network / env 等）
 和红线机制，所以：
