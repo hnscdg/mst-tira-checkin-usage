@@ -246,9 +246,6 @@ export default function CheckinPage({ t }: { t: Translate }): React.ReactElement
   }, [auth, load]);
 
   const platforms: PlatformRow[] = summary?.platforms ?? [];
-  // 能注册模型的平台在上，只能签到/查积分的在下；两组之间用标题和说明区分。
-  const modelPlatforms = platforms.filter((row) => row.modelSupported);
-  const checkinOnlyPlatforms = platforms.filter((row) => !row.modelSupported);
 
   const renderRow = (row: PlatformRow) =>
     React.createElement(PlatformRowView, {
@@ -315,24 +312,7 @@ export default function CheckinPage({ t }: { t: Translate }): React.ReactElement
     React.createElement(
       'div',
       { className: 'mst-tirc__list' },
-      modelPlatforms.length > 0
-        ? React.createElement(
-            'div',
-            { className: 'mst-tirc__group mst-tirc__group--model' },
-            React.createElement('div', { className: 'mst-tirc__groupTitle' }, t('groupModel')),
-            React.createElement('p', { className: 'mst-tirc__groupHint' }, t('groupModelHint')),
-          )
-        : null,
-      modelPlatforms.map(renderRow),
-      checkinOnlyPlatforms.length > 0
-        ? React.createElement(
-            'div',
-            { className: 'mst-tirc__group mst-tirc__group--checkin' },
-            React.createElement('div', { className: 'mst-tirc__groupTitle' }, t('groupCheckinOnly')),
-            React.createElement('p', { className: 'mst-tirc__groupHint' }, t('groupCheckinOnlyHint')),
-          )
-        : null,
-      checkinOnlyPlatforms.map(renderRow),
+      platforms.map(renderRow),
     ),
 
     React.createElement(

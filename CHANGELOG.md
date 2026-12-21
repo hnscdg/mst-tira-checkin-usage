@@ -2,6 +2,21 @@
 
 本文件记录插件的重要变更；版本号遵循语义化版本。
 
+## [未发布]
+
+### 移除
+
+- 移除所有平台的模型对话接入：不再注册 DSH LLM adapter、可配置 provider 或模型发现，不再发送清言模型积分探针；侧栏移除模型入口、对话/模型目录地址、按当前模型显示积分的控件。平台只保留签到、积分及对应凭据链。历史模型源码、模型适配器与探针已从仓库删除（含 `lib/adapters/*-chat.mjs`、`lib/chat-stream.mjs`、`lib/platforms/autoclaw.mjs` 与 `scripts/probe-model*.mjs`），npm 发布文件清单也不再包含这些路径。
+- 移除 AutoClaw 平台接入：签到需客户端签名，无法在插件中完成；侧栏不再展示该平台，也不再查询其积分或读取其本地登录态。已有宿主凭据与历史设置不自动删除。
+- 移除 WorkBuddy 平台接入：客户端登录态由它自己加密保存，插件读取的 `~/.dsh/workbuddy-vault` 需 `dsh-connect-workbuddy` 写入（本机不存在），浏览器 `codebuddy.cn` cookie 为 app-bound v20 加密无法解密；2026-12-21 实测确认读取不出。删除 `lib/platforms/workbuddy.mjs`、平台目录条目与相关测试，平台数改为五个。
+
+### 调整
+
+- 余额仅从积分接口展示，查询失败单独显示原因，不以签到奖励代替余额。Trae 本地登录态读取从聊天适配器拆出，保留签到和积分功能。
+- 插件设置只保留 `autoCheckin`、`autoCheckinMinuteOfDay`、`overrides`、`authMethods` 四个字段，历史设置文件里的其它顶层字段（含旧对话/模型目录地址）不再写回。
+- 市场索引条目 `docs/market/index-entry.json` 的描述与关键词与 `entry.yml` 对齐：只描述签到与积分，去掉 model provider 表述、已移除的 AutoClaw 与 `llm` 关键词。
+- 商汤小浣熊支持直接读桌面客户端登录态：`~/.office-raccoon/agent/config/auth.json` 的明文 `access_token`（JWT）作为本地凭据，用 Bearer 查积分、用 desktop 客户端头发登录心跳；过期 JWT 自动跳过，降级到浏览器授权或粘贴 `xhx_token`。
+
 ## [0.4.0] - 2026-12-21
 
 ### 移除

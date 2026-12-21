@@ -27,7 +27,7 @@ export interface UsageState {
   consumed?: number;
   unavailable?: boolean;
   error?: string;
-  /** 展示单位：credits = 积分，balance = 账户余额（元），percent = 剩余额度百分比。 */
+  /** 展示单位：credits = 积分，balance = 账户余额，percent = 剩余额度百分比。 */
   unit?: 'credits' | 'balance' | 'percent';
   balance?: {
     total?: number;
@@ -45,11 +45,6 @@ export interface UsageState {
     label?: string;
     windows?: UsageWindow[];
   };
-}
-
-export interface Endpoints {
-  chat: string;
-  models: string;
 }
 
 export type AuthMethod = 'local' | 'authorize';
@@ -72,10 +67,7 @@ export interface PlatformRow {
   checkinDefaults?: { statusUrl: string; claimUrl: string };
   /** 目录里的默认积分地址，配置面板用它当占位。 */
   usageDefaultUrl?: string;
-  modelSupported: boolean;
-  endpoints: Endpoints;
-  defaultEndpoints: Endpoints;
-  /** 当前保存的端点覆盖，配置面板用它回填。 */
+  /** 当前保存的业务端点覆盖，配置面板用它回填。 */
   overrides?: Record<string, unknown>;
   authMethods: AuthMethods;
   status: 'ready' | 'unconfigured';

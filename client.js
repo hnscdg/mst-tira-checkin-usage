@@ -42,7 +42,7 @@ __export(index_exports, {
   inject: () => inject
 });
 module.exports = __toCommonJS(index_exports);
-var import_react4 = __toESM(require("react"), 1);
+var import_react3 = __toESM(require("react"), 1);
 
 // src-react/CheckinPage.tsx
 var import_react2 = __toESM(require("react"), 1);
@@ -116,7 +116,7 @@ function saveAuthMethod(authMethods) {
 
 // src-react/components.tsx
 var import_react = __toESM(require("react"), 1);
-var EMPTY_DRAFT = { chat: "", models: "", checkinStatusUrl: "", checkinClaimUrl: "", usageUrl: "" };
+var EMPTY_DRAFT = { checkinStatusUrl: "", checkinClaimUrl: "", usageUrl: "" };
 function PanelIcon() {
   return import_react.default.createElement(
     "svg",
@@ -156,7 +156,7 @@ function quotaNoteOf(quota, t) {
 }
 function balanceNoteOf(balance, t) {
   if (balance === void 0 || typeof balance.total !== "number") return void 0;
-  return `${t("balanceLabel")} \xA5${balance.total.toFixed(2)}`;
+  return `${t("balanceLabel")} ${balance.total.toFixed(2)}`;
 }
 function methodLabel(method, t) {
   if (method === "local") return t("methodLocal");
@@ -203,7 +203,7 @@ function PlatformRowView({
   lastResult
 }) {
   const [answer, setAnswer] = import_react.default.useState("");
-  const credits = row.usage?.total ?? row.checkin?.credits;
+  const credits = row.usage?.total;
   const checkedIn = row.checkin?.checkedIn === true;
   const notes = [quotaNoteOf(row.usage?.quota, t), balanceNoteOf(row.usage?.balance, t)].filter(
     (note) => note !== void 0
@@ -211,7 +211,6 @@ function PlatformRowView({
   const meta = [];
   if (row.credential.sourceLabel !== void 0) meta.push(`${t("source")}: ${row.credential.sourceLabel}`);
   if (row.checkinSupported) meta.push(t("checkinSupported"));
-  if (row.modelSupported) meta.push(t("modelSupported"));
   return import_react.default.createElement(
     "div",
     { className: "mst-tirc__row" },
@@ -246,13 +245,11 @@ function PlatformRowView({
       "div",
       { className: "mst-tirc__tags" },
       import_react.default.createElement(Tag, { tone: row.status === "ready" ? "ok" : "warn" }, row.status === "ready" ? t("statusReady") : t("statusUnconfigured")),
-      row.checkinSupported ? import_react.default.createElement(Tag, { tone: checkedIn ? "ok" : void 0 }, checkedIn ? t("checkedIn") : t("notCheckedIn")) : null,
+      row.checkinSupported && row.status === "ready" && row.restriction === void 0 && row.checkin?.error === void 0 ? import_react.default.createElement(Tag, { tone: checkedIn ? "ok" : void 0 }, checkedIn ? t("checkedIn") : t("notCheckedIn")) : null,
       // 风控冷却单独一个徽标：写明几点恢复，别让用户以为再点一次就能好。
       row.restriction !== void 0 ? import_react.default.createElement(Tag, { tone: "warn" }, `${t("rowRestricted")} \xB7 ${t("restrictionUntil")} ${unlockTime(row.restriction.until)}`) : null,
       // 状态徽标已经写了「今日已签」时，结果同样是「already」就不再重复一个。
       lastResult !== void 0 && lastResult.status !== "restricted" && !(lastResult.status === "already" && checkedIn) ? import_react.default.createElement(Tag, { tone: lastResult.status === "claimed" ? "ok" : "warn" }, rowResultLabel(lastResult.status, t)) : null,
-      // 平台名旁边已经写了「需填地址」，这里就不再重复一个徽标。
-      !row.modelSupported && row.verified ? import_react.default.createElement(Tag, { tone: "warn" }, t("needsEndpoint")) : null,
       // 上游要求客户端签名这类「插件做不到」的情况，明确标出来，不留空白。
       row.checkinSupported === false && row.checkinUnavailableReason !== void 0 ? import_react.default.createElement(Tag, { tone: "warn" }, t("checkinUnavailable")) : null
     ),
@@ -264,6 +261,8 @@ function PlatformRowView({
     ) : null,
     row.checkinSupported === false && row.checkinUnavailableReason !== void 0 ? import_react.default.createElement("p", { className: "mst-tirc__notes mst-tirc__muted" }, row.checkinUnavailableReason) : null,
     row.restriction !== void 0 ? import_react.default.createElement("p", { className: "mst-tirc__notes mst-tirc__muted" }, t("restrictionHint")) : null,
+    row.usage?.error !== void 0 ? import_react.default.createElement("p", { className: "mst-tirc__result mst-tirc__muted" }, `${t("creditsError")}: ${row.usage.error}`) : null,
+    row.checkin?.error !== void 0 ? import_react.default.createElement("p", { className: "mst-tirc__result mst-tirc__muted" }, `${t("checkinError")}: ${row.checkin.error}`) : null,
     lastResult?.message !== void 0 && lastResult.status !== "claimed" ? import_react.default.createElement("p", { className: "mst-tirc__result mst-tirc__muted" }, lastResult.message) : null,
     auth !== void 0 && auth.status !== "idle" ? import_react.default.createElement(
       "div",
@@ -347,18 +346,6 @@ function PlatformRowView({
       "div",
       { className: "mst-tirc__editor" },
       import_react.default.createElement(Field, {
-        label: t("chatUrl"),
-        value: draft.chat,
-        placeholder: row.defaultEndpoints.chat || "https://\u2026/v1/chat/completions",
-        onChange: (value) => onDraftChange({ chat: value })
-      }),
-      import_react.default.createElement(Field, {
-        label: t("modelsUrl"),
-        value: draft.models,
-        placeholder: row.defaultEndpoints.models || "https://\u2026/v1/models",
-        onChange: (value) => onDraftChange({ models: value })
-      }),
-      import_react.default.createElement(Field, {
         label: t("checkinStatusUrl"),
         value: draft.checkinStatusUrl,
         placeholder: row.checkinDefaults?.statusUrl || "https://\u2026/checkin/status",
@@ -388,8 +375,6 @@ function PlatformRowView({
 function draftFrom(row) {
   const override = row.overrides ?? {};
   return {
-    chat: row.endpoints.chat === row.defaultEndpoints.chat ? "" : row.endpoints.chat,
-    models: row.endpoints.models === row.defaultEndpoints.models ? "" : row.endpoints.models,
     checkinStatusUrl: typeof override.statusUrl === "string" ? override.statusUrl : "",
     checkinClaimUrl: typeof override.claimUrl === "string" ? override.claimUrl : "",
     usageUrl: typeof override.usageUrl === "string" ? override.usageUrl : ""
@@ -398,13 +383,14 @@ function draftFrom(row) {
 function applyDraft(overrides, id, draft) {
   const next = { ...overrides };
   const entry = {};
-  if (draft.chat.trim() !== "") entry.chat = draft.chat.trim();
-  if (draft.models.trim() !== "") entry.models = draft.models.trim();
   if (draft.checkinStatusUrl.trim() !== "") entry.statusUrl = draft.checkinStatusUrl.trim();
   if (draft.checkinClaimUrl.trim() !== "") entry.claimUrl = draft.checkinClaimUrl.trim();
   if (draft.usageUrl.trim() !== "") entry.usageUrl = draft.usageUrl.trim();
-  if (Object.keys(entry).length === 0) delete next[id];
-  else next[id] = entry;
+  const previous = overrides[id];
+  const retained = previous !== null && typeof previous === "object" && !Array.isArray(previous) ? Object.fromEntries(Object.entries(previous).filter(([key]) => !["chat", "models", "statusUrl", "claimUrl", "usageUrl"].includes(key))) : {};
+  const merged = { ...retained, ...entry };
+  if (Object.keys(merged).length === 0) delete next[id];
+  else next[id] = merged;
   return next;
 }
 
@@ -598,8 +584,6 @@ function CheckinPage({ t }) {
     return () => window.clearInterval(timer);
   }, [auth, load]);
   const platforms = summary?.platforms ?? [];
-  const modelPlatforms = platforms.filter((row) => row.modelSupported);
-  const checkinOnlyPlatforms = platforms.filter((row) => !row.modelSupported);
   const renderRow = (row) => import_react2.default.createElement(PlatformRowView, {
     key: row.id,
     row,
@@ -661,20 +645,7 @@ function CheckinPage({ t }) {
     import_react2.default.createElement(
       "div",
       { className: "mst-tirc__list" },
-      modelPlatforms.length > 0 ? import_react2.default.createElement(
-        "div",
-        { className: "mst-tirc__group mst-tirc__group--model" },
-        import_react2.default.createElement("div", { className: "mst-tirc__groupTitle" }, t("groupModel")),
-        import_react2.default.createElement("p", { className: "mst-tirc__groupHint" }, t("groupModelHint"))
-      ) : null,
-      modelPlatforms.map(renderRow),
-      checkinOnlyPlatforms.length > 0 ? import_react2.default.createElement(
-        "div",
-        { className: "mst-tirc__group mst-tirc__group--checkin" },
-        import_react2.default.createElement("div", { className: "mst-tirc__groupTitle" }, t("groupCheckinOnly")),
-        import_react2.default.createElement("p", { className: "mst-tirc__groupHint" }, t("groupCheckinOnlyHint"))
-      ) : null,
-      checkinOnlyPlatforms.map(renderRow)
+      platforms.map(renderRow)
     ),
     import_react2.default.createElement(
       "div",
@@ -697,82 +668,6 @@ function CheckinPage({ t }) {
   );
 }
 
-// src-react/CreditsDock.tsx
-var import_react3 = __toESM(require("react"), 1);
-var REFRESH_MS = 8 * 60 * 60 * 1e3;
-function creditsOf(row) {
-  const value = row.usage?.total ?? row.checkin?.credits;
-  return typeof value === "number" && Number.isFinite(value) ? value : void 0;
-}
-function platformOfProvider(provider) {
-  if (typeof provider !== "string" || provider === "") return void 0;
-  const base = provider.replace(/-vision$/, "").toLowerCase();
-  if (base.includes("workbuddy")) return "workbuddy";
-  if (base.includes("trae")) return "trae";
-  return base.replace(/^(mst-|dsh-|tira-)+/, "");
-}
-function selectedPlatform(summary, provider) {
-  const id = platformOfProvider(provider);
-  if (id === void 0) return void 0;
-  return summary?.platforms.find((row) => row.id === id);
-}
-function CreditsDock({
-  t,
-  useProjection
-}) {
-  const [summary, setSummary] = import_react3.default.useState();
-  const [failed, setFailed] = import_react3.default.useState(false);
-  const loadedAt = import_react3.default.useRef(0);
-  import_react3.default.useEffect(() => {
-    let alive = true;
-    const controller = new AbortController();
-    const load = async () => {
-      loadedAt.current = Date.now();
-      try {
-        const next = await fetchSummary(controller.signal);
-        if (!alive) return;
-        setSummary(next);
-        setFailed(false);
-      } catch {
-        if (alive && !controller.signal.aborted) setFailed(true);
-      }
-    };
-    const loadIfStale = () => {
-      if (Date.now() - loadedAt.current >= REFRESH_MS) void load();
-    };
-    void load();
-    const timer = window.setInterval(() => void load(), REFRESH_MS);
-    window.addEventListener("focus", loadIfStale);
-    return () => {
-      alive = false;
-      controller.abort();
-      window.clearInterval(timer);
-      window.removeEventListener("focus", loadIfStale);
-    };
-  }, []);
-  const raw = useProjection?.("modelSelection");
-  const projection = raw;
-  const provider = projection?.next?.provider ?? projection?.lastUsed?.provider;
-  const row = selectedPlatform(summary, provider);
-  const credits = row === void 0 ? void 0 : creditsOf(row);
-  if (credits === void 0) {
-    if (summary === void 0 || provider === void 0) {
-      return import_react3.default.createElement(
-        "div",
-        { className: failed ? "mst-tirc__dock mst-tirc__dock--error" : "mst-tirc__dock mst-tirc__dock--loading" },
-        failed ? t("dockFailed") : t("dockLoading")
-      );
-    }
-    return null;
-  }
-  return import_react3.default.createElement(
-    "div",
-    { className: "mst-tirc__dock", "data-mst-tira-credits": "true" },
-    import_react3.default.createElement("span", { className: "mst-tirc__dockLabel" }, row?.displayName ?? ""),
-    import_react3.default.createElement("span", { className: "mst-tirc__dockValue" }, Math.round(credits).toLocaleString("en-US"))
-  );
-}
-
 // src-react/host.ts
 function injectStyle(id, css) {
   const targetId = id || STYLE_ID;
@@ -791,7 +686,7 @@ function injectStyle(id, css) {
 var zh = {
   panel: "\u7B7E\u5230\u4E0E\u7528\u91CF",
   title: "\u7B7E\u5230\u4E0E\u7528\u91CF",
-  subtitle: "\u7EDF\u4E00\u7B7E\u5230\u3001\u67E5\u770B\u79EF\u5206\u3001\u76F4\u63A5\u4F7F\u7528\u5404\u5E73\u53F0\u6A21\u578B",
+  subtitle: "\u7EDF\u4E00\u7B7E\u5230\u3001\u67E5\u770B\u79EF\u5206",
   refresh: "\u5237\u65B0",
   reloadPlugin: "\u91CD\u65B0\u52A0\u8F7D\u63D2\u4EF6",
   reloadPluginHint: "\u91CD\u65B0\u8F7D\u5165\u63D2\u4EF6\u754C\u9762\uFF0C\u5E94\u7528\u6700\u65B0\u4EE3\u7801\uFF08\u5BBF\u4E3B index.js \u7684\u6539\u52A8\u4ECD\u9700\u91CD\u542F DSH\uFF09",
@@ -804,9 +699,7 @@ var zh = {
   cancel: "\u53D6\u6D88",
   verified: "\u9ED8\u8BA4\u53EF\u7528",
   unverified: "\u9700\u586B\u5730\u5740",
-  needsEndpoint: "\u672A\u586B\u8BF7\u6C42\u5730\u5740",
-  chatUrl: "\u5BF9\u8BDD\u5730\u5740",
-  modelsUrl: "\u6A21\u578B\u76EE\u5F55\u5730\u5740",
+  needsEndpoint: "\u672A\u586B\u7B7E\u5230\u6216\u79EF\u5206\u5730\u5740",
   checkinStatusUrl: "\u7B7E\u5230\u72B6\u6001\u5730\u5740",
   checkinClaimUrl: "\u7B7E\u5230\u9886\u53D6\u5730\u5740",
   usageUrl: "\u79EF\u5206\u5730\u5740",
@@ -818,21 +711,14 @@ var zh = {
   statusUnconfigured: "\u672A\u914D\u7F6E",
   source: "\u6765\u6E90",
   credits: "\u79EF\u5206",
+  creditsError: "\u79EF\u5206\u8BFB\u53D6\u5931\u8D25",
+  checkinError: "\u7B7E\u5230\u72B6\u6001\u8BFB\u53D6\u5931\u8D25",
   quotaLabel: "\u5957\u9910\u989D\u5EA6",
   balanceLabel: "\u8D26\u6237\u4F59\u989D",
   percentLabel: "\u5269\u4F59\u989D\u5EA6",
-  dockCredits: "\u79EF\u5206\u603B\u989D",
-  dockFailed: "\u79EF\u5206\u8BFB\u53D6\u5931\u8D25",
-  dockLoading: "\u79EF\u5206\u8BFB\u53D6\u4E2D\u2026",
-  dockNoPlatform: "\u5F53\u524D\u6A21\u578B",
   checkedIn: "\u4ECA\u65E5\u5DF2\u7B7E",
   notCheckedIn: "\u4ECA\u65E5\u672A\u7B7E",
   checkinSupported: "\u652F\u6301\u7B7E\u5230",
-  modelSupported: "\u53EF\u63A5\u5165\u6A21\u578B",
-  groupModel: "\u53EF\u63A5\u5165\u6A21\u578B",
-  groupModelHint: "\u4EE5\u4E0B\u5E73\u53F0\u53EF\u6CE8\u518C\u4E3A DSH \u6A21\u578B\uFF0C\u540C\u65F6\u652F\u6301\u7B7E\u5230\u4E0E\u79EF\u5206\u3002",
-  groupCheckinOnly: "\u4EC5\u7B7E\u5230\u4E0E\u79EF\u5206",
-  groupCheckinOnlyHint: "\u4EE5\u4E0B\u5E73\u53F0\u4E0D\u63D0\u4F9B\u6A21\u578B\uFF08\u5B98\u65B9\u9650\u5236\u975E\u5BA2\u6237\u7AEF\u8C03\u7528\uFF0C\u7EE7\u7EED\u4F7F\u7528\u6709\u5C01\u53F7\u98CE\u9669\uFF09\uFF0C\u53EA\u505A\u7B7E\u5230\u4E0E\u79EF\u5206\u67E5\u770B\u3002",
   autoCheckin: "\u81EA\u52A8\u7B7E\u5230",
   autoCheckinHint: "\u9ED8\u8BA4\u5173\u95ED\u3002\u5F00\u542F\u540E\u6BCF 8 \u5C0F\u65F6\u68C0\u67E5\u4E00\u6B21\uFF0C\u5F53\u5929\u7B7E\u5B8C\u5C31\u4E0D\u518D\u8BF7\u6C42\u4E0A\u6E38\u3002",
   loading: "\u8BFB\u53D6\u4E2D\u2026",
@@ -865,7 +751,7 @@ var zh = {
 var en = {
   panel: "Check-in & Usage",
   title: "Check-in & Usage",
-  subtitle: "One place to check in, watch credits and use each platform model",
+  subtitle: "Check in and view credits across platforms",
   refresh: "Refresh",
   reloadPlugin: "Reload plugin",
   reloadPluginHint: "Reload the plugin UI to apply the latest code (Host index.js changes still need a DSH restart)",
@@ -878,9 +764,7 @@ var en = {
   cancel: "Cancel",
   verified: "Works out of the box",
   unverified: "Needs a URL",
-  needsEndpoint: "No request URL yet",
-  chatUrl: "Chat URL",
-  modelsUrl: "Model list URL",
+  needsEndpoint: "No check-in or credits URL yet",
   checkinStatusUrl: "Check-in status URL",
   checkinClaimUrl: "Check-in claim URL",
   usageUrl: "Credits URL",
@@ -892,21 +776,14 @@ var en = {
   statusUnconfigured: "Not configured",
   source: "Source",
   credits: "Credits",
+  creditsError: "Failed to read credits",
+  checkinError: "Failed to read check-in status",
   quotaLabel: "Plan quota",
   balanceLabel: "Account balance",
   percentLabel: "Quota left",
-  dockCredits: "Total credits",
-  dockFailed: "Failed to read credits",
-  dockLoading: "Loading credits\u2026",
-  dockNoPlatform: "Current model",
   checkedIn: "Checked in today",
   notCheckedIn: "Not checked in today",
   checkinSupported: "Check-in supported",
-  modelSupported: "Model access",
-  groupModel: "Model access",
-  groupModelHint: "These platforms register as DSH models and also support check-in and credits.",
-  groupCheckinOnly: "Check-in & credits only",
-  groupCheckinOnlyHint: "These platforms do not offer model access (the vendors restrict non-client calls and risk account bans); check-in and credits only.",
   autoCheckin: "Automatic check-in",
   autoCheckinHint: "Off by default. When on, checks every 8 hours and stops calling upstream once today is done.",
   loading: "Loading\u2026",
@@ -987,14 +864,6 @@ var CSS = `
 .mst-tirc__btn--ghost:hover:not(:disabled) { color: var(--mst-warn); background: transparent; }
 
 .mst-tirc__list { display: flex; flex-direction: column; gap: 10px; }
-
-/* \u5206\u7EC4\uFF1A\u53EF\u7528\u6A21\u578B\u7684\u5728\u4E0A\uFF0C\u7EAF\u7B7E\u5230\u7684\u5728\u4E0B\uFF1B\u6807\u9898\u6761\u672C\u8EAB\u4E0D\u5360\u5361\u7247\u6837\u5F0F\u3002 */
-.mst-tirc__group { display: flex; flex-direction: column; gap: 2px; }
-.mst-tirc__group--checkin { margin-top: 4px; padding-top: 6px; border-top: 1px dashed var(--mst-line); }
-.mst-tirc__groupTitle { font-weight: 600; font-size: 13px; }
-.mst-tirc__group--model .mst-tirc__groupTitle { color: var(--mst-accent); }
-.mst-tirc__group--checkin .mst-tirc__groupTitle { color: var(--mst-muted); }
-.mst-tirc__groupHint { color: var(--mst-muted); font-size: 12px; margin: 0 0 4px; }
 
 /* \u6BCF\u4E2A\u5E73\u53F0\u4E00\u5F20\u5361\u7247\uFF1A\u6B63\u6587\u5168\u5BBD\uFF0C\u64CD\u4F5C\u7EDF\u4E00\u6536\u5728\u5E95\u90E8\u4E00\u884C\u3002 */
 .mst-tirc__row {
@@ -1098,32 +967,10 @@ var CSS = `
 }
 .mst-tirc__muted { color: var(--mst-muted); }
 .mst-tirc__result { font-size: 12px; }
-
-/* \u8F93\u5165\u6846\u4E0B\u65B9\u7684\u79EF\u5206\u5408\u8BA1\uFF08conversation.composer.dock\uFF09\u3002 */
-.mst-tirc__dock {
-  --mst-muted: var(--dsw-alias-text-neutral-secondary, rgba(120,120,120,.95));
-  --mst-text: var(--dsw-alias-text-neutral, currentColor);
-  --mst-warn: var(--dsw-alias-text-warning, #b26a00);
-
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 4px 8px;
-  padding: 2px 4px 4px;
-  font-size: 12px;
-  line-height: 1.5;
-  color: var(--mst-muted);
-  font-variant-numeric: tabular-nums;
-}
-.mst-tirc__dockLabel { white-space: nowrap; }
-.mst-tirc__dockValue { font-weight: 600; color: var(--mst-text); }
-.mst-tirc__dockItems { display: inline-flex; flex-wrap: wrap; gap: 2px 10px; }
-.mst-tirc__dockItem { white-space: nowrap; }
-.mst-tirc__dock--error { color: var(--mst-warn); }
 `;
 
 // src-react/index.tsx
-var useReact = import_react4.default;
+var useReact = import_react3.default;
 function apply(ctx) {
   ctx.effect(() => injectStyle("mst-tira-checkin-usage-styles", CSS), "mst-tira-checkin-usage: styles");
   ctx.effect(() => ctx.locale.register(NS, { zh, en }), "mst-tira-checkin-usage: dictionaries");
@@ -1138,19 +985,11 @@ function apply(ctx) {
     );
     const offMain = ctx.slots.inject(
       "main",
-      () => ctx.slots.register({ name: "main", key: PANEL_ID, locale: NS }, () => import_react4.default.createElement(CheckinPage, { t }))
-    );
-    const offDock = ctx.slots.inject(
-      "conversation.input.right",
-      () => ctx.slots.register(
-        { name: "conversation.input.right", id: "mst-tira-credits", order: 6, locale: NS },
-        (props) => import_react4.default.createElement(CreditsDock, { t, useProjection: props.useProjection })
-      )
+      () => ctx.slots.register({ name: "main", key: PANEL_ID, locale: NS }, () => import_react3.default.createElement(CheckinPage, { t }))
     );
     return () => {
       offPanel();
       offMain();
-      offDock();
     };
   }, "mst-tira-checkin-usage: slots");
 }

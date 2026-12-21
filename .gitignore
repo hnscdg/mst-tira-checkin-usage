@@ -1,3 +1,8 @@
 node_modules/
 *.log
 .DS_Store
+
+# 本地工作记录与工具目录，不入库
+.zwork/
+.box-agent/
+.dumate/

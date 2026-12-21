@@ -91,10 +91,10 @@ data/plugins/hnscdg__mst-tira-checkin-usage.yml
 
 - **只声明 `dsh.client`** —— 最常见的拒绝原因。本插件已同时声明 `dsh.bundle`。
 - **描述夸大** —— 描述会逐句对照代码核对，不写「支持所有格式」这类话。
-  条目描述只列各平台实际打通的能力与仍需自填地址的部分（DuMate / AutoClaw 的对话地址）。
+  当前条目只描述签到与积分，不能再宣称提供模型对话或可配置 provider。
 - **改了别人的条目** —— 只加自己那一个文件。
 - **手改生成的 README** —— 绝对不要。
-- **纯聚合包** —— 只装别人插件的包不收录。本插件的签到、积分、模型接口逻辑均为自实现；
+- **纯聚合包** —— 只装别人插件的包不收录。本插件自行实现各平台的签到与积分接口；
   WorkBuddy 的本地登录态复用 `dsh-connect-workbuddy` 写入的凭据库（可选，也可手动粘贴），不属于聚合包。
 - **仓库太新** —— 等满 1 天。
 
@@ -107,9 +107,9 @@ DSH 0.2.1+ 可以在「插件 → 索引源」里加自建的 format-1 索引源
 
 ## 安全口径
 
-这个插件会读本机桌面客户端（Trae / MiniMax Code / 智谱清言 / DuMate / AutoClaw）
-已保存的登录态、`dsh-connect-workbuddy` 的本地凭据库，以及面板里手动粘贴的令牌，
-并在 DSH 里注册模型 provider。市场有 capability 扫描（fs-read / network / env 等）
+这个插件会读本机桌面客户端（Trae / MiniMax Code / 智谱清言 / DuMate）
+已保存的登录态、`dsh-connect-workbuddy` 的本地凭据库，以及面板里手动粘贴的令牌。
+本插件只处理签到与积分，不再注册模型 provider。市场有 capability 扫描（fs-read / network / env 等）
 和红线机制，所以：
 
 - README 与条目描述里都写明了「只读读取桌面端登录态」，不要改口径。

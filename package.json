@@ -3,15 +3,13 @@
   "version": "0.4.0",
   "type": "module",
   "license": "MIT",
-  "description": "DSH sidebar plugin: daily check-in, credit overview and model access for WorkBuddy, Trae, MiniMax Code, DuMate, AutoClaw and Zhipu Qingyan behind one adapter interface.",
+  "description": "DSH sidebar plugin for daily check-in and credit balances across Trae, MiniMax Code, DuMate, Zhipu Qingyan and Sensetime Xiaohuanxiong.",
   "keywords": [
     "dsh-plugin",
     "checkin",
     "credits",
     "usage",
-    "llm",
-    "trae",
-    "workbuddy"
+    "trae"
   ],
   "homepage": "https://github.com/hnscdg/mst-tira-checkin-usage#readme",
   "repository": {
@@ -26,8 +24,7 @@
     "dev": "node scripts/build.mjs --watch",
     "prepare": "npm run build",
     "typecheck": "tsc --noEmit",
-    "test": "node scripts/smoke-test.mjs && node scripts/stream-test.mjs && node scripts/adapter-test.mjs && node scripts/chat-stream-test.mjs && node scripts/dsml-test.mjs && node scripts/dumate-test.mjs && node scripts/restriction-test.mjs",
-    "probe": "node scripts/probe-models.mjs trae",
+    "test": "node scripts/smoke-test.mjs && node scripts/adapter-test.mjs && node scripts/dumate-test.mjs && node scripts/restriction-test.mjs && node scripts/browser-credentials-test.mjs",
     "test:all": "npm run typecheck && npm run test && npm run build"
   },
   "exports": {
@@ -40,7 +37,23 @@
     "index.js",
     "client.js",
     "cordis.patch.yml",
-    "lib",
+    "lib/adapters/declarative.mjs",
+    "lib/browser-credentials.mjs",
+    "lib/credentials/authorize.mjs",
+    "lib/credentials/chain.mjs",
+    "lib/credentials/keys.mjs",
+    "lib/credentials/migrate.mjs",
+    "lib/engine.mjs",
+    "lib/platforms/catalog.mjs",
+    "lib/platforms/dumate.mjs",
+    "lib/platforms/minimax.mjs",
+    "lib/platforms/qingyan.mjs",
+    "lib/platforms/request-error.mjs",
+    "lib/platforms/trae-credential.mjs",
+    "lib/platforms/xiaohuanxiong.mjs",
+    "lib/registry.mjs",
+    "lib/restrictions.mjs",
+    "lib/store.mjs",
     "locale/*.json",
     "icon.svg"
   ],

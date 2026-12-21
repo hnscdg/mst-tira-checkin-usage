@@ -25,8 +25,8 @@
         "en": "@hnscdg/mst-tira-checkin-usage"
       },
       "description": {
-        "en": "A DSH sidebar panel that runs daily check-in, shows credit balances and registers model providers for Trae, WorkBuddy, MiniMax Code, DuMate, AutoClaw, Zhipu Qingyan and Sensetime Xiaohuanxiong (check-in and credits only).",
-        "zh": "一个 DSH 侧栏面板，统一完成 7 个平台的每日签到与积分查看（含商汤小浣熊，仅签到与积分），并把已接入模型的平台注册成可选模型。"
+        "en": "A DSH sidebar panel for daily check-in and credit balances across Trae, MiniMax Code, DuMate, Zhipu Qingyan and Sensetime Xiaohuanxiong. Check-in and credits only; no model chat and no model providers.",
+        "zh": "一个 DSH 侧栏面板，统一查看 Trae、MiniMax Code、DuMate、智谱清言、商汤小浣熊五个平台的每日签到状态与积分余额；仅签到与积分，不注册模型 provider，也不提供模型对话。"
       },
       "author": "hnscdg",
       "repository": {
@@ -37,8 +37,7 @@
         "keywords": [
           "checkin",
           "credits",
-          "usage",
-          "llm"
+          "usage"
         ],
         "labels": [],
         "sortKeys": {

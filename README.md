@@ -1,8 +1,8 @@
 # mst-tira-checkin-usage
 
-DSH 侧栏插件：**一个面板里查看各平台的签到与积分，并选用已接入平台的模型**。
+DSH 侧栏插件：**统一查看各平台签到状态与积分余额，并手动或定时领取每日权益**。
 
-支持平台：Trae、WorkBuddy、MiniMax Code、DuMate、AutoClaw、智谱清言。
+支持平台：Trae、MiniMax Code、DuMate、智谱清言、商汤小浣熊。此插件不注册、提供或调用任何平台的对话模型。
 
 ## 安装
 
@@ -14,64 +14,49 @@ dsh plugin --profile web add github:hnscdg/mst-tira-checkin-usage
 dsh plugin --profile web add mst-tira-checkin-usage
 ```
 
-装好后侧栏出现「签到与用量」面板；输入框下方显示当前所选模型所属平台的积分（无可用余额时不显示）。
+装好后侧栏出现「签到与用量」面板；积分只在各平台行显示，余额查询失败会显示错误原因，不再根据当前选中的模型显示积分。
 
 > 签到只领取**你自己账号已有的权益**，不绕过计费，也不提供免费额度。
 
-### 面板中的两个按钮
+### 面板中的重新加载按钮
 
-面板顶部有**「重新加载插件」**按钮：重载 `client.js`（与宿主 `reloadPage` 一致），前端改动即刻生效。宿主 `lib/` 与 `index.js` 的改动需要**手动重启 DSH**（退出后重新打开）——插件不再内置重启按钮。
+面板顶部的「重新加载插件」只重载前端 `client.js`；`index.js` 和 `lib/` 的变更须完全退出 DSH 后重新打开。
 
-## 三个能力
+## 两项能力
 
 | 能力 | 说明 |
 | --- | --- |
-| 签到 | 平台分别适配；默认手动触发，「一键全签」逐个串行执行。AutoClaw 签到需在其客户端完成 |
-| 用量 | 只读查询积分与今日领取状态，刷新不影响上游计费 |
-| 模型 | 已接入模型的平台注册成 DSH 的模型 provider，可在模型选择器里选用；DuMate、AutoClaw 尚未接入对话 |
+| 签到 | 平台分别适配；默认手动触发，「一键全签」逐个串行执行。自动签到默认关闭 |
+| 积分 | 只读查询可用余额与今日领取状态；余额读不到时显示错误，不用签到奖励冒充余额 |
 
 ## 平台默认配置
 
-能查到真实地址的平台都已预填，打开「配置」就能看到并修改；DuMate / AutoClaw 的对话地址留空待填：
+侧栏「配置」只保留签到状态、领取和积分地址；没有对话地址、模型目录或模型 provider：
 
-| 平台 | 对话地址 | 模型目录 | 默认获取方式 |
-| --- | --- | --- | --- |
-| Trae | `trae-api-cn.mchost.guru/api/agent/v3/llm_utils_chat` | `trae-api-cn.mchost.guru/api/ide/v1/get_detail_param` | 本地客户端 |
-| WorkBuddy | `copilot.tencent.com/v2/chat/completions` | `copilot.tencent.com/v3/config` | 复用 `dsh-connect-workbuddy` 的本地凭据库 → 浏览器授权 |
-| MiniMax Code | `api.minimax.chat/v1/text/chatcompletion_v2` | `code.minimax.cn/minimax-cloud/api/v1/config?client=desktop` | 本地客户端（登录态读 `~/.minimax/auth`） → 浏览器授权 |
-| 智谱清言 | `chatglm.cn/chatglm/backend-api/assistant/stream`（网页版私有协议） | 插件内置（上游无目录接口） | 本地客户端（读客户端 cookie） |
-| DuMate | 需填（积分与签到已接 BCE 控制台；模型接入在下一阶段） | 需填 | 本地客户端（读客户端 cookie） → 浏览器授权 |
-| AutoClaw | 需填（本地 Agent 消费模型，不对外提供接口；可指向 Z.ai 兼容地址） | 需填 | 本地客户端（自动解 safeStorage 凭据） → 浏览器授权 |
-| 商汤小浣熊 | **不提供**（官方限制非客户端调用模型） | **不提供** | 浏览器授权（粘贴 `xhx_token`） |
+| 平台 | 签到与积分来源 | 默认凭据获取方式 |
+| --- | --- | --- |
+| Trae | `api.trae.cn` 签到与权益用量接口 | 本地客户端 → 浏览器授权 |
+| MiniMax Code | `code.minimax.cn/minimax-cloud/api/v1` | 本地客户端 `~/.minimax/auth` → 浏览器授权 |
+| 智谱清言 | `chatglm.cn/chatglm/member-api` 签到与 `user-api/user/info` 积分 | 本地客户端 cookie → 浏览器授权 |
+| DuMate | `console.bce.baidu.com/api/dumate/points` | 本地客户端 cookie → 浏览器授权 |
+| 商汤小浣熊 | `xiaohuanxiong.com/api/web/points` 积分与登录心跳 | 本地客户端 `~/.office-raccoon/agent/config/auth.json` → 浏览器授权 |
 
-Trae / WorkBuddy / 智谱清言 的签到、积分与模型，以及 DuMate 的签到与积分、商汤小浣熊的签到与积分由本插件实现接口逻辑。**WorkBuddy 的本地自动登录复用 `dsh-connect-workbuddy` 写入的凭据库**；也可在面板里手动提供登录态：
-- Trae：从本机客户端 `storage.json` 解密登录态，走 `llm_utils_chat` 私有 SSE 协议。
-  本账号的 SOLO 聊天通道目前被上游限流，所有 function 一律 `4011`（实证见下文
-  「Trae 为什么发不出消息」）；插件不自动重试，并把 `4011` / `1001` / `1005` 分别报成
-  「账号级限流」「鉴权失败」「套餐限制」。签到与模型目录走的是别的接口，不受影响。
-- WorkBuddy：从 `~/.dsh/workbuddy-vault/<region>/<accountId>.json` 读取另一插件保存的登录态，令牌临期时尝试刷新并写回凭据库；对话走 `/v2/chat/completions`；
-- 智谱清言：读清言客户端 cookie 里的登录态，走网页版自己的 `assistant/stream` 私有协议；
-- DuMate：读千帆桌面客户端落盘的会话 cookie（AES-GCM 自解），走 BCE 控制台的积分接口；
-- MiniMax Code：读客户端 `~/.minimax/auth` 的 OAuth 登录态，按客户端同款签名头
-  （`x-signature` + `yy`）调 `code.minimax.cn` 的签到与积分明细接口；
-- AutoClaw：积分走资产接口 `/agent-assetmgr/api/v2/wallets/credits/summary`（只需登录态）。
-  登录后自动解 `account-credentials.enc`（Chromium safeStorage：DPAPI 取密钥 + AES-256-GCM），
-  不需要手动粘贴 token。签到接口 `/asset-operation/api/v2/checkin/*` 额外要求**客户端密钥签名**，
-  插件无法伪造（实测 400002），面板会明确标注「签到需在客户端完成」，不把失败装成可用。
-- 商汤小浣熊：积分余额与流水走 `xiaohuanxiong.com/api/web/points/*`；签到 = 登录心跳
-  （`/api/web/auth/v1/devices_current_heartbeat`）确认每日额度到账并把有效期续到 7 天。
+这五个平台的签到与积分由本插件实现，也可在面板里手动提供登录态：
+- Trae：从本机客户端 `storage.json` 读取登录态，查询签到与权益用量，不调用聊天接口。
+- 智谱清言：读清言客户端 cookie 里的登录态，查询每日登录积分到账与积分余额。
+- DuMate：读千帆桌面客户端落盘的会话 cookie（AES-GCM 自解），走 BCE 控制台的签到与积分接口。
+- MiniMax Code：读客户端 `~/.minimax/auth` 的 OAuth 登录态，按客户端同款签名头（`x-signature` + `yy`）调 `code.minimax.cn` 的签到与积分明细接口。
+- 商汤小浣熊：积分余额与流水走 `xiaohuanxiong.com/api/web/points/*`；签到 = 登录心跳（`/api/web/auth/v1/devices_current_heartbeat`）确认每日额度到账并把有效期续到 7 天。已登录桌面客户端时，直接读 `~/.office-raccoon/agent/config/auth.json` 里的明文 `access_token`（JWT，按 exp 校验），用 Bearer 调接口并用心跳的 desktop 客户端头；客户端未登录或 token 过期时才需要浏览器授权或粘贴 `xhx_token`。
 
-模型注册为 `mst-trae` / `mst-workbuddy` / `mst-qingyan`，在「设置 → 模型」里选用。
-商汤小浣熊**不注册模型**（理由见下节）。
 
 ## 智谱清言：签到与积分
 
 插件只保留智谱**清言**（chatglm.cn 网页版）这一条线：读本机客户端登录态，
-用它查每日登录积分是否到账、查积分余额，并直接当模型用。
+用它查每日登录积分是否到账及积分余额，不再作为模型使用。
 
 | 条目 | 凭据 | 能做什么 |
 | --- | --- | --- |
-| 智谱清言 | chatglm.cn 网页版登录态 | 每日登录积分到账确认、积分余额、直接对话 |
+| 智谱清言 | chatglm.cn 网页版登录态 | 每日登录积分到账确认、积分余额查询 |
 
 **清言的令牌怎么拿**：两条路，插件都会试。
 
@@ -96,37 +81,6 @@ Trae / WorkBuddy / 智谱清言 的签到、积分与模型，以及 DuMate 的�
    access_token 并回写，约 50 天不用再粘。只粘 access_token 也能用，
    只是约 24 小时后要重新粘一次。
 
-### 直接拿清言当模型用
-
-清言不提供官方 API Key，但**网页版自己有对话接口**，插件直接把它接成了 DSH 的模型 provider：
-
-| 项 | 说明 |
-| --- | --- |
-| 端点 | `POST https://chatglm.cn/chatglm/backend-api/assistant/stream`（SSE） |
-| 鉴权 | 复用签到那套登录态：`Authorization: Bearer <access_token>` + `X-Sign` / `X-Timestamp` / `X-Nonce` / `X-Device-Id` |
-| 模型 | `GLM-4.7`、`智谱清言 MoE (moe_54)`、`清言全能助手` |
-| 怎么用 | 设置 → 模型 → 添加 provider「智谱清言 (签到与用量)」→ 选模型 |
-
-上游**没有公开的模型目录接口**，所以这张表是插件内置的（每个条目都实测过：能发消息、
-能拿到回复、模型名与表里一致）。清言改版要换智能体 id 时，改
-`lib/adapters/qingyan-chat.mjs` 里的 `QINGYAN_MODELS` 即可。
-
-协议是清言自己定义的，不是 OpenAI 兼容，插件里做了这几件事（都有实测记录）：
-
-- **多轮上下文**：清言一次只收一条 user 消息，历史要自己拼。插件把整段历史合成一条，
-  角色用 `<|system|>` / `<|user|>` / `<|assistant|>` 标记（与社区实现一致）。
-- **流式分片**：每个 SSE 事件只带**这次变化的部分**，用 `part.logic_id` 区分；
-  正文是增量分片，而 `part.status` 变成 `finish` 时该段会再给一次**全文快照**。
-  插件按「分片直接拼、快照只补后缀」处理，不会把正文重发一遍。
-- **思考过程**：`think` 类型的内容单独进 reasoning 块，不混进正文。
-- **工具调用**：清言**没有原生 Function Calling**。声明了工具时，插件把工具说明写进 system 段，
-  要求模型输出 `{"tool_calls":[...]}`，收到后再还原成结构化调用——**只有本次请求里声明过的
-  工具名才会被还原**，其余一律当普通正文。
-- **会话清理**：清言每轮对话都会在「最近对话」里留一条记录，插件在每轮结束后删掉自己刚建的那条。
-
-已知限制（都实测过）：**图片与文件不会上传**（清言要单独调文件上传接口），
-多模态消息只保留文字；工具调用靠提示词约定，模型不听话时会退化成普通回答。
-
 上游的每日登录积分是**服务器每天 00:00 自动发放**的（积分流水里是一条「登录赠送」，+200）。
 上游没有「今日是否已领」的只读接口，只有那个幂等的领取接口：领过了再调会返回 `status=10001`，
 插件显示「今日已签」而不是报失败。
@@ -135,30 +89,13 @@ Trae / WorkBuddy / 智谱清言 的签到、积分与模型，以及 DuMate 的�
 流水里有今天的「登录赠送」就是已经到账。这条判定不依赖插件进程内的记忆，
 **重启 DSH 之后依然正确**；面板上的「签到」按钮仍会调一次幂等的领取接口做确认。
 
-### 模型名后面的积分消耗
+## AutoClaw：已移除
 
-Trae 的模型在 DSH 里带「· x0.78」这样的倍率，那是上游给的
-`consumption_rate.rate`（每 token 消耗积分的倍率）。**清言上游没有这个字段** ——
-前端主 bundle、96 个懒加载分块、各种模型目录接口都翻过，没有定价数据，
-积分流水里也只有总额没有单价。
+AutoClaw 签到接口需要客户端签名，插件无法完成。当前平台目录不再包含 AutoClaw：面板不展示、不查其积分，也不读取其本地登录态。已保存在 DSH 宿主中的凭据与历史设置不自动清理。
 
-所以插件改成**实测**：模型列表刷新时若缓存已过期（默认一天），
-就给每个模型发一条固定探针消息（`用一句话介绍你自己。`），
-比对前后的积分余额，差值就是这条消息的消耗；结果缓存在
-`%USERPROFILE%\.dsh\.mst-tira-checkin-qingyan-rates.json`，
-模型名后面跟着 `· 不扣积分` 或 `· 约 0.35 积分/条`。
+## WorkBuddy：已移除
 
-实测结论（2026-12-18）：清言的**普通对话不扣积分** —— 三个模型各发一条，
-余额 12482.28 纹丝不动，积分流水里连记录都没有。真正扣积分的是
-AgentMore / 群聊 / 伙伴任务，而且按 token 用量算，上游不按模型定价，
-所以这里能给的只是「普通对话的实测消耗」，**不是上游官方倍率**。
-
-实测会在你的清言账号里建一条短会话（用完即删），目前实测本身不扣积分。
-
-输入框下方（`conversation.composer.dock` 槽位）显示**当前所选模型所属平台的积分余额**，而非各平台总额。
-每 8 小时刷新一次；窗口重新获得焦点时，只有距上次读取超过 8 小时才重拉
-（原先每 5 分钟一次，加上自动签到后一天近 300 次请求，是上游判定「异常调用」的直接原因）。
-当前 provider 没有可用积分数据时不显示余额。
+WorkBuddy 的客户端登录态由它自己加密保存，插件读取的 `~/.dsh/workbuddy-vault` 需要 `dsh-connect-workbuddy` 插件写入；本机没有该凭据库，浏览器侧 `codebuddy.cn` 的 cookie 又是 app-bound v20 加密，插件无法解密。2026-12-21 实测确认读取不出后，平台目录不再包含 WorkBuddy：面板不展示、不查其积分，也不读取其本地登录态。已保存在 DSH 宿主中的凭据与历史设置不自动清理。
 
 ## TeleAgent 通道：已移除
 
@@ -201,18 +138,15 @@ DuMate 是百度千帆的桌面客户端（Electron，内部名 `qianfan-desktop
 `totalPoints − usedPoints`（可用积分），套餐（Pro / Max / 团队版）一并带出。
 每日登录积分的数额由服务端定（当前版本 500/天），以领取结果为准。
 
-对话接入（`dumate-svc.baidu.com` 网关的模型目录与对话）是下一阶段：
-先把积分与签到核对清楚，再动模型。
+DuMate 的模型对话不在此插件的功能范围内。
 
-## 商汤小浣熊：签到与积分（不提供模型）
+## 商汤小浣熊：签到与积分
 
-商汤办公小浣熊（RaccoonWork，`xiaohuanxiong.com`）只接**签到与积分**，不注册模型。
+商汤办公小浣熊（RaccoonWork，`xiaohuanxiong.com`）保留**签到与积分**，不接入模型。
 
 **为什么不提供模型**：官方对非客户端请求做了限制——从插件这类非官方客户端调用
 小浣熊的模型接口，会被限流甚至封号（本账号 2026-12-19 就因这类调用被回封：
-HTTP 429 + `200109`「检测到异常调用或非官方客户端访问」）。积分查询与登录心跳是
-只读/低频请求，不触发该限制，所以代为签到与查积分保留；**模型使用请下载官方
-App / 客户端**，本插件不再注册它的模型 provider。
+HTTP 429 + `200109`「检测到异常调用或非官方客户端访问」）。积分查询与登录心跳是低频业务接口；本插件不接入任何平台的模型对话。
 
 | 条目 | 凭据 | 能做什么 |
 | --- | --- | --- |
@@ -227,8 +161,7 @@ App / 客户端**，本插件不再注册它的模型 provider。
 xiaohuanxiong.com 后，从开发者工具里复制 Cookie 中的 `xhx_token`（旧版是
 `*raccoon_token`），整串 cookie 粘贴也可以。
 
-## 每平台可选凭据获取方式
-## 每平台可选凭据获取方式
+## 凭据获取方式
 
 每个平台行上都有一个**登录**按钮，点了之后按三级顺序走（与凭据链一致）：
 
@@ -264,22 +197,20 @@ xiaohuanxiong.com 后，从开发者工具里复制 Cookie 中的 `xhx_token`（
 
 ### 登录后自动读取浏览器登录态
 
-点「登录」打开页面后，插件会**自动去浏览器里找令牌**，读到就直接提交，不再要人翻
-开发者工具。覆盖清言 / DuMate / 商汤小浣熊（令牌就是浏览器的 cookie 或 localStorage）：
+点「登录」后，插件尝试从 Chrome / Edge / Tabbit 读取清言、DuMate 或商汤小浣熊的站点登录态；读不到时会在面板中提示手动粘贴，令牌不要发到聊天或日志中。
 
 - **cookie**：Chrome / Edge / Tabbit 的 cookie 库用 DPAPI 保护，插件复制一份解密读出
   （`chatglm_token` / `BDUSS` / `xhx_token`）。
 - **localStorage**：cookie 库被浏览器独占锁住时（浏览器开着），改读 Local Storage 的
   leveldb，捞站点存的 JWT。
 
-**限制**：浏览器**开着**时 cookie 库被独占锁住，插件读不到（实测 Tabbit 如此）——此时
-要么先关掉浏览器再点登录，要么登录态恰好存在 localStorage 里。读不到才退回手动粘贴。
+**限制**：部分浏览器将 cookie 以 app-bound v20 加密，或在使用时锁定数据库；这类登录态插件未必能自动读取。未取得登录态时按面板提示手动提交，不应误以为网页登录等于插件已授权。
 
 ## 凭据：两级回退
 
 始终按这个顺序尝试，前一级失败**静默降级**到下一级：
 
-1. **本地客户端配置** —— 读 Trae / WorkBuddy / MiniMax 桌面端已保存的登录态。
+1. **本地客户端配置** —— 读 Trae / MiniMax 等桌面端已保存的登录态。
    本机实测这些客户端把 token 加密存储，所以这一级是尽力而为。
 2. **浏览器授权** —— 走 DSH 的 `ctx.authorization`，由它开授权页、收结果。
 
@@ -311,110 +242,46 @@ node scripts/repair-credentials.mjs        # 默认修 ~/.dsh/.credentials.yaml
 - **设备号按账号派生**：默认一台设备每天只能给一个账号领；
   派生 16 位数字设备号后可以逐账号领取，且同一账号每天稳定不变。
 
-## 模型接入（`lib/adapters/base-chat.mjs`）
-
-直接实现 DSH 原生的 `LlmAdapter`，**不需要本地 shim 或回环端口**：
-
-```
-上游 SSE 字节流 → lib/sse.mjs 解码 → lib/chat-stream.mjs 翻译 → DSH StreamChunk
-```
-
-覆盖了任意位置切断、CRLF、多行 data、心跳注释、`[DONE]`、tool_calls 增量累积、
-usage 上报、以及「上游报错时不中断已生成内容，而是以 error 分块收尾」。
-
-### 上下文窗口为什么统一声明 128K
-
-DSH 的 `compaction-basic` 在切换模型前先算「还剩多少容量」：
-
-```
-可用预算 = contextWindow − 65536(headroom) − 输出预留(maxTokens)
-```
-
-预算 ≤ 0 时直接拒绝切换（`MODEL_SWITCH_COMPACTION_FAILED`，界面提示「无法切换模型」），
-预算太小则连系统提示都装不下（`no safe compaction range`）。此前清言声明 65536
-（正好等于 headroom），所以清言的模型一个都切不过去。
-
-现在内置模型表统一声明 **128K 窗口 + 8K 输出**（`lib/context-limits.mjs`）：
-扣掉 headroom 后仍有 57344 的预算，压缩阈值也仍落在上游真实窗口（64K/100K/128K）
-之内，不会把上游吃不下的上下文送上去。Trae、WorkBuddy 仍以上游返回的真实窗口和
-输出上限为准，只在缺失时用这组值兜底。
-
 ## 端点可覆盖
 
-目录里的接口地址只是默认值。所有平台都可以在面板「配置」里改地址（比如切到国际版站点）；
-AutoClaw 的积分、MiniMax Code 的签到/积分都预填了实测地址：
+目录里的业务接口地址是默认值；面板「配置」只允许覆盖签到状态、签到领取和积分查询三个地址。历史保存的对话/模型目录地址会在读取设置时剔除，不再用于请求，也不返回给面板：
 
-- **对话地址** —— 填上后模型立刻可选，不需要重启插件
-- **模型目录地址** —— 不填则退回上次缓存
-- **签到状态 / 领取地址** —— 两个都填才算支持签到；填了覆盖值就以覆盖值为准
-- **积分地址** —— 单独覆盖用量查询地址（例如换区域站点）
+- **签到状态 / 领取地址** —— 两个都填才算支持签到；覆盖后按新地址执行
+- **积分地址** —— 覆盖用量查询地址（如切换区域站点）
 
 ## 目录结构
 
 ```
-index.js                  Host：路由 /mst-tira、模型注册、自动签到定时器
-client.js                 构建产物（改 src-react 后跑 npm run build）
-lib/engine.mjs            签到引擎：错开、退避、设备锁
-lib/store.mjs             进度存储（不含凭据）
-lib/sse.mjs               SSE 解码
-lib/chat-stream.mjs       上游分块 → DSH StreamChunk
-lib/dsml-recovery.mjs      DSML 工具调用块的识别与恢复
-lib/adapters/base-chat.mjs      LlmAdapter 基类
-lib/adapters/declarative.mjs    声明式适配器（签到 + 用量 + 模型）
-lib/adapters/trae-chat.mjs      Trae 私有 SSE 协议适配
-lib/adapters/qingyan-chat.mjs    清言 assistant/stream 私有协议适配
-lib/adapters/workbuddy-chat.mjs WorkBuddy /v2/chat/completions 适配
-lib/adapters/workbuddy-channel.mjs WorkBuddy 渠道类适配
-lib/credentials/keys.mjs        凭据记录读写（grant / api-key）
-lib/credentials/chain.mjs       三级回退 + 授权流程注册
-lib/platforms/catalog.mjs       平台目录（数据 + 解析函数）
-lib/platforms/workbuddy.mjs     WorkBuddy 登录态与签到动作
-lib/platforms/qingyan.mjs       清言网页版：签名、签到、积分流水、令牌续期
-lib/platforms/dumate.mjs        百度搭子：BCE 控制台 cookie、签到、积分
-lib/qingyan-rates.mjs        清言模型积分消耗：实测与缓存
-lib/registry.mjs          注册表：装配、汇总、签到、模型注册
-src-react/                侧栏界面
-scripts/                  构建与测试
+index.js                       宿主：路由 /mst-tira、授权、自动签到定时器
+client.js                      构建产物（修改 src-react 后运行 npm run build）
+lib/engine.mjs                 签到引擎：错开、退避、设备锁
+lib/store.mjs                  进度存储（不含凭据）
+lib/adapters/declarative.mjs   签到与积分适配器
+lib/credentials/keys.mjs       授权凭据记录读写
+lib/credentials/chain.mjs      凭据回退 + 授权流程
+lib/platforms/catalog.mjs     五个平台的签到与积分目录
+lib/platforms/trae-credential.mjs  Trae 本地登录态读取
+lib/platforms/request-error.mjs    业务请求错误类型
+lib/platforms/qingyan.mjs      清言签到、余额与令牌续期
+lib/platforms/dumate.mjs       DuMate 签到与积分
+lib/platforms/minimax.mjs      MiniMax Code 签到与积分
+lib/platforms/xiaohuanxiong.mjs 小浣熊积分与登录心跳
+lib/registry.mjs               注册表：装配、汇总与签到
+src-react/                     侧栏界面
+scripts/                       构建及离线测试
 ```
+
+历史模型适配器、模型积分探针与诊断脚本已随本次移除从仓库删除（`lib/adapters/*-chat.mjs`、`lib/chat-stream.mjs`、`lib/sse.mjs`、`lib/dsml-recovery.mjs`、`lib/context-limits.mjs`、`lib/qingyan-rates.mjs`、`lib/platforms/autoclaw.mjs`、`scripts/probe-model*.mjs` 等）。仓库不再保留可运行的模型调用代码，也不再向 npm 发布这些路径。
 
 ## 开发
 
 ```bash
-npm run build      # 构建 client.js
-npm run typecheck  # tsc --noEmit
-npm run probe      # 用本机真实登录态拉一次 Trae 目录，按 DSH 的校验规则逐条检查
-node scripts/probe-qingyan.mjs           # 用真实登录态抓一遍清言的 SSE 事件形状
-node scripts/probe-qingyan-provider.mjs  # 用真实清言跑一遍 provider（目录/多轮/工具调用）
-node scripts/probe-qingyan-checkin.mjs   # 用真实登录态跑一遍清言签到（状态 → 领取 → 积分差）
+npm run typecheck  # TypeScript 类型检查
+npm test           # 离线测试签到、积分、授权和风控
+npm run build      # 重新生成 client.js
 ```
 
-测试全部离线：用假 fetch 喂真实 SSE 字节流，不需要任何平台凭据。
-
-`probe` 需要本机已登录 Trae，会真连一次上游（只读目录，不消耗额度）。
-
-### 模型可用性实测脚本
-
-```bash
-node scripts/probe-model-live.mjs deepseek-v4.1-flash            # 普通问答
-node scripts/probe-model-live.mjs deepseek-v4.1-flash --with-tools   # 带工具声明，验证结构化工具调用
-node scripts/probe-model-reasoning.mjs                            # reasoning 档位探测
-node scripts/probe-workbuddy-chat.mjs                             # A/B 对比本插件与 dsh-connect-workbuddy 的请求形状
-```
-
-前两个用本机 WorkBuddy 登录态经本插件的 provider 真实跑一次，输出耗时、finish、usage、
-正文与工具调用——判断「模型是否可用、工具链路是否通」的最快方式。真实请求会消耗少量额度。
-
-## WorkBuddy 发消息被截断的两层根因（2026-12-19 实证）
-
-1. **工具标记泄漏**：长上下文下模型把工具调用写成正文标记（`<tool_calls:…>`）。
-   基类适配器收尾没传 gate（工具白名单）导致无法还原成结构化调用；只还原不够，
-   标记还会随 text-delta 实时闪给用户。修复：所有适配器传 gate，声明工具时正文先攒包。
-2. **扁平 tools 透传**：`workbuddy-chat.mjs` 把 DSH 的扁平 tools（`{name, description, parameters}`）
-   原样发上游，上游要 OpenAI 形状。实测扁平形状回 200 但模型退化（狂发工具调用、
-   0 正文、`finish=length`）——就是「一个请求然后截断」。修复：与 declarative/trae 同一口径重映射。
-
-实测：修复后 `deepseek-v4.1-flash` 普通问答 ~1.4s 返回（finish=stop），带工具声明时正常
-产出 `get_weather({"city":"上海"})` 结构化调用（finish=tool-calls），长回答 423 字完整无截断。
+不运行真实上游探针；不需要平台凭据即可完成这些离线测试。
 
 ## 部署注意：client.js 被运行中的 DSH 占用
 
@@ -422,96 +289,14 @@ DSH 运行时从磁盘加载 `client.js` 并占住写锁（EPERM），此时 `np
 `client.js.new`。**完全退出 DSH**（所有窗口 + 托盘/后台进程）后跑一次 `npm run build`
 即可替换；或开机后先别开 DSH、在终端先构建，再打开 DSH 并点「重新加载插件」。
 
-## Trae 为什么发不出消息（2026-12-19 实证）
+## 历史记录
 
-结论：**不是插件选错通道，是本账号的 SOLO 聊天通道被上游限流**。
+本 README 只描述当前的签到与积分功能；旧版本的模型实现及故障记录见 [CHANGELOG.md](./CHANGELOG.md) 和历史实测报告，均不代表当前插件提供模型。
 
-1. **13 个 function 返回同一个错误**。同一令牌打 `POST /api/agent/v3/llm_utils_chat`，`function` 依次取
-   `solo_agent_remote`、`solo_work_remote`、`solo_work_lite`、`solo_agent`、`chat_v3`、`solo_coder`、
-   `chat`、`code_chat`、`doc_chat`、`web_chat`、`inline_chat`、`solo_work` 及其变体，全部是
-   `HTTP 200` + `event:error`，内容一致：
-   `{"code":4011,"message":"We're sorry, your requests have exceeded the rate limit. Please wait and try again later."}`。
-2. **不是瞬时抖动**：间隔 20 秒连打两次仍是 4011，跨 1 小时复测仍是 4011。
-3. **不是模型问题**：`get_detail_param` 能正常列出 `deepseek-v4.1-flash`（`deepseek-v4.1-flash__dev`）等模型，换模型结果相同。
-4. **不是令牌陈旧**：照 `dsh-connect-trae` 的 `ExchangeToken` 流程，用本机 `refreshToken` 换出新令牌
-   （HTTP 200，返回 `Token`/`UserJwt`/`TokenExpireAt`），再打同一端点依旧被拒。
-5. **不是插件差异**：`dsh-connect-trae` 4.19.21 的状态文件 `~/.dsh/.trae-connect-state.json` 里
-   `userId=728341597137044`，与本机 `storage.json` 是**同一个账号**；它用的同样是
-   `llm_utils_chat` + `get_detail_param`（见其 `lib/index.js` 的 `prepareSoloBody`、`TRAE_CHANNEL_PRIORITY`），
-   并不存在能绕过限流的另一条通道。插件的通道顺序与默认 function 已对齐它的
-   `solo_work_remote → solo_work_lite → solo_agent_remote → chat_v3 → solo_coder` / `solo_work_lite`。
-
-### 试过但走不通的两条岔路
-
-- **`create_agent_task`（agent 任务通道）**：这条通道**没有** 4011，能返回 `task_created` →
-  `model_config` → `agent_status`。补齐 `plugin_channel: 'icube-ai'`、`agent_version: '1'`、
-  `os_type: 'windows'` 后它停在
-  `8000001 failed to render user input message: ... no user input prompt template found for agent type: solo_coder`。
-  `get_detail_param` 的 `metadata.encrypted_prompt_set` 里确实有 `trae_agent_solo_coder.*` 的
-  `master_agent` / `misc` / `compact_prompt` 模板，但 `prompt_template` 是高熵密文（首字节随机，
-  与登录态的 `iCubeAuthInfo` AES 格式不同），只有客户端自身能解；把 `user_input_prompt` /
-  `initial_prompt` / `sequential_prompt` / `prompts{...}` 直接塞进请求体，服务端一律忽略
-  （错误里 `prompt status: userInputPrompt:, initial:, sequential:` 始终为空）。纯插件复现不了，
-  所以没有接。
-- **其它端点**：`/api/agent/v3/llm_chat`、`/api/agent/v3/chat`、`/api/agent/v3/solo_chat`、
-  `/api/agent/v1/chat/completions`、`/api/bot/v1/chat` 全部 404；`/api/llm/v1/chat/completions`
-  存在，但要 Trae 自己的 API Key（`401 invalid_api_key`），IDE 登录态换来的令牌不通用。
-
-### 当前行为
-
-- 目录与签到照常：`get_detail_param`、`/api/remote/v1/models`、签到接口都不在限流范围。
-- 聊天失败会明确报「账号级限流」，不再暗示是通道选错；**不自动重试**，避免加重限流。
-- 等 Trae 侧额度恢复（或换一个有额度的账号登录客户端）即可，插件不用改代码。
-
-## 版本说明
-
-当前版本 **0.3.1**（2026-12-19）：
-
-本版变更：
-
-- **移除商汤小浣熊通道**：官方已回封账号，继续接入没有意义。删除平台目录项、
-  provider 注册与 `lib/platforms/xiaohuanxiong.mjs`；注册表里的 restricted 冷却机制
-  保留（任何平台返回受限错误时仍然生效）。已配置过小浣熊凭据的用户，面板里那条
-  平台行不再出现，凭据记录可自行从凭据库删除。
-- **修复 WorkBuddy 对话截断/工具调用失败的两层根因**（实测见上文「WorkBuddy 发消息
-  被截断的两层根因」）：
-  1. 基类适配器收尾不传 gate → 正文里的工具标记无法还原成结构化调用；现所有适配器
-     传 gate，声明工具时正文先攒包，全程不泄漏标记。
-  2. `workbuddy-chat.mjs` 把 DSH 扁平 tools 原样透传 → 模型退化（0 正文、
-     `finish=length`）；现按 OpenAI 形状重映射。
-  实测 `deepseek-v4.1-flash` 普通问答、带工具声明、长回答均正常。
-- **移除「重启 DSH」按钮与整条链路**：按钮从未显示、点击无反应（GUI 服务进程不是
-  「DeepSeek Harness」进程名，按进程名杀不到它），排查后仍不可靠，直接删除：
-  前端 `restartDsh` API / 按钮 / i18n 文案，宿主 `POST /mst-tira/restart` 路由与
-  `restartHost()` / `resolveDshExecutable()` 一并移除。宿主代码改动的生效方式改为
-  **手动退出后重新打开 DSH**。
-- **构建降级**：`client.js` 被运行中的 DSH 占用（EPERM）时自动构建到 `client.js.new`
-  并提示，不再直接失败；完全退出 DSH 后重跑 `npm run build` 即可替换。
-- 新增模型实测脚本：`scripts/probe-model-live.mjs`（普通问答 / `--with-tools` 工具链路）、
-  `scripts/probe-model-reasoning.mjs`、`scripts/probe-workbuddy-chat.mjs`（A/B 请求形状对比）。
-- adapter-test 新增 WorkBuddy 回归断言（基类传 gate、工具标记还原、扁平 tools 重映射），
-  移除小浣熊断言；restriction-test 改为只测通用冷却表。全套离线测试 231+ 项通过。
-
-沿用 0.3.0 的能力：
-
-- 新增「重新加载插件」按钮：重载 client.js（宿主改动仍需退出重开 DSH）；
-- 移除 Tabbit 通道（IM 模型与浏览器环境限制无法在插件内解决）。
-
-沿用 0.2.0 的能力：
-
-- 新增 DuMate 平台（签到、积分）；
-- 新增 MiniMax Code 签到、积分与模型目录（4 个真实模型）；
-- 新增 AutoClaw 积分自动读取（本机 safeStorage 凭据自动解密）；
-- 面板新增签到/积分地址覆盖；
-- 修复模型切换失败的上下文预算问题（统一 128K 窗口 + 8K 输出）。
-- Trae：通道顺序与默认 function 对齐 `dsh-connect-trae`（`solo_work_lite`），并把 `4011`
-  归因为账号级限流（附 13 个 function 的复现证据），新增 `1001` 鉴权失败的单独提示。
-
-完整变更见 [CHANGELOG.md](./CHANGELOG.md)。
+2026-12-21 的未发布改动（移除模型与 WorkBuddy、修复 Trae / MiniMax、增加小浣熊客户端凭据读取）见 [docs/changes-2026-12-21.md](./docs/changes-2026-12-21.md)。
 
 ## 说明
 
-- **Trae 4011 / 限流**：4011（以及 3004、4017）是**账号级**上游限流，换 function、换模型、换令牌都绕不过去（证据见上文「Trae 为什么发不出消息」）。插件不再把它伪装成 429，也不再自动重试与冷却，而是明确报「账号级限流」。
-- 自动签到**默认关闭**。开启后每 8 小时检查一次，当天签完就不再请求上游（原先 5 分钟一轮，属于过度请求）。
+- 自动签到**默认关闭**。开启后每 8 小时检查一次，当天签完就不再请求上游。
 - 签到使用的是你**自己账号**已有的权益，不绕过计费，也不提供免费额度。
-- 上游接口属于各平台内部接口，可能随时变更；地址可覆盖就是为了应对这一点。
+- 上游签到与积分接口可能随平台调整而变更；必要时可在面板中覆盖业务地址。

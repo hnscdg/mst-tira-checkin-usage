@@ -7,6 +7,7 @@
  * 3. 两级回退的顺序是否真的是 本地 → 授权
  */
 
+import { rmSync } from 'node:fs';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import http from 'node:http';
 import { tmpdir } from 'node:os';
@@ -20,23 +21,9 @@ import { createCredentialChain } from '../lib/credentials/chain.mjs';
 import { credentialKeyOf, readCredential, writeGrantToken } from '../lib/credentials/keys.mjs';
 import { migrateCredentialKeyText, migrateLegacyCredentialKeys } from '../lib/credentials/migrate.mjs';
 import { createDeclarativeAdapter, deriveDeviceId } from '../lib/adapters/declarative.mjs';
-import { BaseChatAdapter } from '../lib/adapters/base-chat.mjs';
-import { TRAE_DEFAULT_FUNCTION, classifyTraeError } from '../lib/adapters/trae-chat.mjs';
-import {
-  buildQingyanRequestBody,
-  createQingyanChatProvider,
-  extractJsonObject,
-  measureQingyanCredit,
-  parseQingyanToolCalls,
-  QINGYAN_MODELS,
-} from '../lib/adapters/qingyan-chat.mjs';
-import { creditLabel, ratesAreStale, ratesDay, readRates, writeRates, RATES_FILE } from '../lib/qingyan-rates.mjs';
-import { contextPressureBudget } from '../lib/context-limits.mjs';
-import { authMethodsOf, defaultAuthOf, extractTokenFromText, extractTraeLocalToken, parseOpenAiModels, parseTraeUsage, PLATFORMS } from '../lib/platforms/catalog.mjs';
-import { parseAutoclawUsage } from '../lib/platforms/autoclaw.mjs';
+import { authMethodsOf, defaultAuthOf, extractTokenFromText, extractTraeLocalToken, parseTraeUsage, PLATFORMS } from '../lib/platforms/catalog.mjs';
 import { minimaxSigningHeaders, parseMinimaxCheckinStatus, parseMinimaxUsage } from '../lib/platforms/minimax.mjs';
-import { findXhxTodayGrant, parseXhxBalance, parseXhxGrant, beijingDayKey } from '../lib/platforms/xiaohuanxiong.mjs';
-import { parseWorkBuddyCheckinStatus, parseWorkBuddyUsage, workBuddyUsageBody } from '../lib/platforms/workbuddy.mjs';
+import { extractXhxLocalCredential, findXhxTodayGrant, parseXhxBalance, parseXhxGrant, beijingDayKey } from '../lib/platforms/xiaohuanxiong.mjs';
 import {
   decodeJwtClaims,
   extractQingyanLocalCredential,
@@ -101,16 +88,7 @@ console.log('[2] token 提取');
   check('没有 token 时返回 undefined', extractTokenFromText('{"a":1}') === undefined);
 }
 
-console.log('[3] 模型目录解析');
-{
-  const models = parseOpenAiModels({ data: [{ id: 'm1', name: '模型一', context_window: 128000 }, { id: 'm2' }] });
-  check('解析 id 与名称', models.length === 2 && models[0].name === '模型一');
-  check('解析上下文窗口', models[0].contextWindow === 128000);
-  check('缺字段时用 id 兜底', models[1].name === 'm2');
-  check('非数组时返回空', parseOpenAiModels({}).length === 0);
-}
-
-  console.log('[4] 两级回退顺序');
+console.log('[3] 两级回退顺序');
 {
   const credentials = fakeCredentials();
   const localPath = join(await mkdtemp(join(tmpdir(), 'mst-tira-chain-')), 'storage.json');
@@ -170,24 +148,7 @@ console.log('[5] 平台目录与默认凭据方式');
   check('Trae 有真实签到地址', /api\.trae\.cn/.test(trae.checkin.claimUrl));
   check('Trae 默认本地客户端', defaultAuthOf(trae) === 'local');
   check('Trae 只列两种方式', authMethodsOf(trae).join(',') === 'local,authorize');
-  const workbuddy = PLATFORMS.find((entry) => entry.id === 'workbuddy');
-  check('WorkBuddy 已接入签到与积分', workbuddy.checkin !== null && workbuddy.usage !== null);
-  check(
-    'WorkBuddy 签到状态解析',
-    parseWorkBuddyCheckinStatus({ data: { active: true, today_checked_in: true, today_credit: 100 } }).checkedIn === true,
-  );
-  check(
-    'WorkBuddy 积分解析',
-    parseWorkBuddyUsage({ data: { Response: { Data: { Accounts: [{ CapacityType: 1, CapacitySize: 100, CapacityRemain: 40, ExpiredTime: '2099-01-01 00:00:00' }] } } } }).total === 40,
-  );
-  check('WorkBuddy 积分请求体带分页与状态', JSON.parse(workBuddyUsageBody()).ProductCode === 'p_tcaca');
-
   const mini = byId('minimax');
-  check('MiniMax 对话地址是真实地址', /api\.minimax\.chat/.test(mini.endpoints.chat));
-  check(
-    'MiniMax 模型目录指向 Code 客户端目录接口',
-    /code\.minimax\.cn\/minimax-cloud\/api\/v1\/config/.test(mini.endpoints.models),
-  );
   check(
     'MiniMax 签到已接入 Code 站点',
     /code\.minimax\.cn\/minimax-cloud\/api\/v1\/signin\/status/.test(mini.checkin.statusUrl),
@@ -219,43 +180,18 @@ console.log('[5] 平台目录与默认凭据方式');
     /^[0-9a-f]{32}$/.test(signHeaders['x-signature']) && /^[0-9a-f]{32}$/.test(signHeaders.yy),
   );
   check('MiniMax 用 Bearer 认证', signHeaders.authorization === 'Bearer token');
-
-  const auto = byId('autoclaw');
-  check(
-    'AutoClaw 积分已接入资产接口',
-    /agent-assetmgr\/api\/v2\/wallets\/credits\/summary/.test(auto.usage.url),
+  check('平台目录只包含保留的五个平台',
+    PLATFORMS.map((platform) => platform.id).join(',') === 'trae,minimax,qingyan,dumate,xiaohuanxiong');
+  const registry = buildRegistry({ credentials: fakeCredentials() });
+  check('注册表不再装配已移除平台', registry.entry('autoclaw') === undefined);
+  const removedCheckin = await registry.checkin('autoclaw').then(
+    () => false,
+    (error) => error instanceof Error && error.message === '未知平台: autoclaw',
   );
-  check(
-    'AutoClaw 签到如实标注客户端签名限制',
-    auto.checkin === null && typeof auto.checkinUnavailableReason === 'string' && auto.checkinUnavailableReason.includes('签名'),
-  );
-  check(
-    'AutoClaw 积分解析取总额',
-    parseAutoclawUsage({
-      code: 0,
-      data: { total_balance: 1200, paid: { balance: 800, used_amount: 200 }, reward: { balance: 400, used_amount: 100 } },
-    }).total === 1200,
-  );
-
-}
-
-console.log('[5c] Trae：通道与错误分类');
-{
-  check('Trae 默认通道对齐 dsh-connect-trae', TRAE_DEFAULT_FUNCTION === 'solo_work_lite');
-
-  const limited = classifyTraeError({ code: 4011, message: 'exceeded the rate limit' });
-  check('Trae 4011 不再伪装成 HTTP 429', limited.code === 'TRAE_RATE_LIMITED_4011' && limited.status === undefined);
-  check('Trae 4011 明确说明不再自动重试', /不再自动重试|停止自动重试/.test(limited.message));
-  check('Trae 4011 归因为账号级限流而不是通道选错', /13 个 function/.test(limited.message) && /换通道/.test(limited.message));
-
-  const unauthorized = classifyTraeError({ code: 1001 });
-  check('Trae 1001 标为鉴权失败', unauthorized.code === 'TRAE_UNAUTHORIZED' && /重新登录/.test(unauthorized.message));
-
-  const plan = classifyTraeError({ code: 1005, extra: '{"plan":5}' });
-  check('Trae 1005 标出套餐限制', plan.code === 'TRAE_PLAN_REQUIRED' && /plan 5/.test(plan.message));
-
-  const bad = classifyTraeError({ code: 4001 });
-  check('Trae 4001 标为参数错误', bad.code === 'TRAE_BAD_REQUEST');
+  check('已移除平台无法通过签到接口调用', removedCheckin);
+  check('六个平台都保留签到与积分端点', PLATFORMS.every((platform) => platform.checkin?.statusUrl && platform.checkin?.claimUrl && platform.usage?.url));
+  check('平台目录不再暴露对话和模型地址', PLATFORMS.every((platform) => !('endpoints' in platform) && !('parseModels' in platform)));
+  check('注册表不再提供模型注册入口', typeof registry.registerModels === 'undefined');
 }
 
 console.log('[6] 声明式适配器（假 fetch）');
@@ -279,9 +215,6 @@ console.log('[6] 声明式适配器（假 fetch）');
     if (url.includes('web_user_ent_usage')) {
       return json({ user_entitlement_pack_list: [{ entitlement_base_info: { quota: { credits_limit: 1000 }, end_time: 0 }, usage: { credits_amount: 300 } }] });
     }
-    if (url.includes('/models')) {
-      return json({ data: [{ id: 'deep', context_window: 200000 }] });
-    }
     return json({ error: 'unexpected' }, 404);
   };
 
@@ -292,8 +225,6 @@ console.log('[6] 声明式适配器（假 fetch）');
       verified: true,
       localPaths: [],
       authHeaders: (credential) => ({ authorization: `Bearer ${credential.token}` }),
-      parseModels: parseOpenAiModels,
-      endpoints: { chat: 'https://api.example/v1/chat/completions', models: 'https://api.example/v1/models' },
       checkin: {
         statusUrl: 'https://api.trae.cn/trae/api/v2/ug/checkin_credits/status',
         claimUrl: 'https://api.trae.cn/trae/api/v2/ug/checkin_credits/claim',
@@ -325,11 +256,7 @@ console.log('[6] 声明式适配器（假 fetch）');
     check('用量换算正确', usage.total === 700, String(usage.total));
     const usageBody = calls.find((call) => call.url.includes('web_user_ent_usage'))?.body;
     check('用量请求体精确', usageBody === '{"require_usage":true}', usageBody);
-
-    const provider = adapter.createProvider();
-    const models = await provider.listModels();
-    check('模型目录可用', models.length === 1 && models[0].id === 'deep', models[0]?.id);
-    check('provider id 带插件前缀', provider.providerInfo().id === 'mst-trae');
+    check('签到和积分未访问模型接口', calls.every((call) => !/chat\/completions|\/models|assistant\/stream/.test(String(call.url))));
     const traeSpec = PLATFORMS.find((entry) => entry.id === 'trae');
     check('Trae 鉴权头用 Cloud-IDE-JWT', traeSpec.authHeaders({ token: 't' }).Authorization === 'Cloud-IDE-JWT t');
     check('Trae 用量请求体只带 require_usage', traeSpec.usage.body === '{"require_usage":true}');
@@ -353,64 +280,15 @@ console.log('[7] 上游失败降级');
       verified: true,
       localPaths: [],
       authHeaders: () => ({}),
-      parseModels: parseOpenAiModels,
-      endpoints: { chat: '', models: '' },
       checkin: null,
       usage: null,
     };
     const adapter = createDeclarativeAdapter(spec, { credentialOf: async () => ({ token: 'x' }) });
     check('不支持签到时报 disabled', (await adapter.checkinStatus({ token: 'x' })).checkedIn === false);
     check('不支持用量时标记 unavailable', (await adapter.usage({ token: 'x' })).unavailable === true);
-    check('没填地址时报不可接入模型', adapter.modelSupported() === false);
-
-    // 端点为空时仍返回 provider（填上地址后无需重启即可用），但请求要给出明确错误。
-    const emptyProvider = adapter.createProvider();
-    const emptyChunks = [];
-    for await (const chunk of emptyProvider.stream({ model: 'x', messages: [] })) emptyChunks.push(chunk);
-    const emptyFinish = emptyChunks.at(-1);
-    check('空地址时以 NO_ENDPOINT 收尾', emptyFinish.type === 'finish' && emptyFinish.reason.kind === 'error' && emptyFinish.reason.failure.code === 'NO_ENDPOINT');
-
-    // 端点覆盖后立刻可接入。
-    let override = {};
-    const overridable = createDeclarativeAdapter(spec, { credentialOf: async () => ({ token: 'x' }), overrideOf: () => override });
-    check('覆盖前不可接入', overridable.modelSupported() === false);
-    override = { chat: 'https://api.example/v1/chat/completions' };
-    check('覆盖后立刻可接入', overridable.modelSupported() === true);
-
-    const provider = createDeclarativeAdapter(
-      { ...spec, id: 'x', endpoints: { chat: 'https://api.example/v1', models: '' } },
-      { credentialOf: async () => ({ token: 'x' }) },
-    ).createProvider();
-    const models = await provider.listModels();
-    check('目录失败时返回空而不是抛出', Array.isArray(models) && models.length === 0);
   } finally {
     globalThis.fetch = originalFetch;
   }
-}
-
-// ── 目录行元数据兜底 ────────────────────────────────────────────────────────
-// 上游占位模型会给空串或 "-" 作为 display_name；DSH 的目录校验要求 name 非空，
-// 一条坏行就让整个 provider 报 "adapter returned invalid or duplicate model metadata"。
-{
-  const adapter = new BaseChatAdapter({
-    provider: 'mst-test',
-    displayName: 'Test',
-    endpoint: () => 'https://api.example/v1/chat/completions',
-    headers: () => ({}),
-    requestBody: () => ({}),
-    validate: () => {},
-    listModels: async () => [
-      { id: 'custom_model_placeholder', name: '' },
-      { id: 'custom_model_dash', name: '-' },
-      { id: 'normal', name: '正常模型', creditMultiplier: 0.2 },
-    ],
-  });
-
-  const models = await adapter.listModels('mst-test');
-  check('空 name 退回 id', models[0].name === 'custom_model_placeholder', models[0].name);
-  check('"-" name 退回 id', models[1].name === 'custom_model_dash', models[1].name);
-  check('每条 name 都非空', models.every((m) => typeof m.name === 'string' && m.name.length > 0));
-  check('正常行保留倍率后缀', models[2].name === '正常模型 · x0.20', models[2].name);
 }
 
 console.log('[8] 智谱清言：签名、签到与积分');
@@ -736,10 +614,12 @@ console.log('[12] 面板路由：登录按钮打进来会发生什么');
   };
 
   let handler;
+  const requestedServices = [];
   const disposers = [];
   const ctx = {
     logger: { warn() {}, debug() {}, info() {}, error() {} },
     get(name) {
+      requestedServices.push(name);
       if (name === 'credentials') return credentials;
       if (name === 'authorization') return authorization;
       return undefined;
@@ -754,9 +634,24 @@ console.log('[12] 面板路由：登录按钮打进来会发生什么');
     emit() {},
   };
 
+  /*
+   * 设置要写到临时目录。
+   *
+   * 这里会真的跑插件的 /settings 路由（写一份 overrides 覆盖值），
+   * 如果不隔离 DSH_HOME，测试就会改掉用户真实的
+   * ~/.dsh/.mst-tira-checkin-usage.json —— 曾经把 Trae 的积分地址
+   * 覆盖成 https://example.invalid/credits，导致面板一直查不到积分。
+   */
+  const runtimeHome = await mkdtemp(join(tmpdir(), 'mst-tira-home-'));
+  process.env.DSH_HOME = runtimeHome;
+  process.on('exit', () => {
+    try { rmSync(runtimeHome, { recursive: true, force: true }); } catch {}
+  });
+
   const { apply } = await import('../index.js');
   apply(ctx);
   check('路由已注册', typeof handler === 'function');
+  check('插件不再请求宿主 LLM 服务', !requestedServices.includes('llm'));
 
   const server = http.createServer((req, res) => handler(req, res));
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -788,6 +683,15 @@ console.log('[12] 面板路由：登录按钮打进来会发生什么');
     const summary = await (await fetch(`${base}/summary`)).json();
     const qingyan = summary?.platforms?.find((row) => row.id === 'qingyan');
     check('清言在摘要里已配置', qingyan?.status === 'ready', qingyan?.status);
+    check('HTTP 摘要没有模型字段', summary.platforms.every((row) => !('endpoints' in row) && !('modelSupported' in row)));
+
+    const persisted = await (await fetch(`${base}/settings`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ overrides: { trae: { chat: 'https://example.invalid/chat', models: 'https://example.invalid/models', usageUrl: 'https://example.invalid/credits' } } }),
+    })).json();
+    check('设置接口只保留业务端点', persisted.overrides?.trae?.usageUrl === 'https://example.invalid/credits' && !('chat' in persisted.overrides.trae) && !('models' in persisted.overrides.trae));
+    const fetchedSettings = await (await fetch(`${base}/settings`)).json();
+    check('旧模型覆盖值不会从设置接口返回', !('chat' in fetchedSettings.overrides.trae) && !('models' in fetchedSettings.overrides.trae));
 
     // 取消路径：发起后立刻取消，不应留下卡住的尝试。
     await fetch(`${base}/authorize?id=trae`, { method: 'POST' });
@@ -899,264 +803,6 @@ console.log('[14] 宿主授权服务晚到：先兜底，服务就绪后改走�
 }
 
 
-console.log('[15] 智谱清言：对话适配器');
-{
-  const provider = createQingyanChatProvider({ credentialOf: async () => ({ token: 'token', extra: {} }) });
-
-  const models = await provider.listModels('mst-qingyan');
-  check('目录里有实测过的模型', models.length === 3, models.map((m) => m.id).join(','));
-  check('模型 id 不重复', new Set(models.map((m) => m.id)).size === models.length);
-  check('每个模型都带 assistantId', QINGYAN_MODELS.every((m) => typeof m.assistantId === 'string' && m.assistantId.length >= 24));
-  check('每个模型都带上下文窗口', QINGYAN_MODELS.every((m) => Number.isInteger(m.contextWindow) && m.contextWindow > 0));
-  check('DSH 的模型校验能过', (await provider.resolveModel('mst-qingyan', 'glm47')).id === 'glm47');
-  check('目录给出上下文窗口', (await provider.resolveModel('mst-qingyan', 'glm47')).context?.contextWindow > 0);
-  check(
-    '清言窗口扣掉 DSH headroom 后仍有预算（否则切换必失败）',
-    QINGYAN_MODELS.every((m) => contextPressureBudget(m.contextWindow, m.maxTokens) >= 32_768),
-    String(contextPressureBudget(QINGYAN_MODELS[0].contextWindow, QINGYAN_MODELS[0].maxTokens)),
-  );
-
-  // 请求体：单条消息不加角色标记，多轮才加。
-  const single = buildQingyanRequestBody(
-    { messages: [{ role: 'user', content: [{ type: 'text', text: '你好' }] }] },
-    QINGYAN_MODELS[0],
-  );
-  check('单条消息是纯文本', single.messages[0].content[0].text === '你好\n', JSON.stringify(single.messages[0].content[0].text));
-  check('请求体带 assistant_id', single.assistant_id === QINGYAN_MODELS[0].assistantId, single.assistant_id);
-  check('请求体带 meta_data', single.meta_data?.if_plus_model === true && single.meta_data?.platform === 'pc');
-  check('对话类型是 user_chat', single.chat_type === 'user_chat');
-
-  const multi = buildQingyanRequestBody(
-    {
-      messages: [
-        { role: 'user', content: [{ type: 'text', text: '我叫小明' }] },
-        { role: 'assistant', content: [{ type: 'text', text: '好的' }] },
-        { role: 'user', content: [{ type: 'text', text: '我叫什么' }] },
-      ],
-    },
-    QINGYAN_MODELS[0],
-  );
-  const prompt = multi.messages[0].content[0].text;
-  check('多轮带角色标记', prompt.includes('<|user|>\n我叫小明') && prompt.includes('<|assistant|>\n好的'), JSON.stringify(prompt));
-  check('多轮以 assistant 标记收尾', prompt.endsWith('<|assistant|>\n'));
-
-  const withTools = buildQingyanRequestBody(
-    {
-      messages: [{ role: 'user', content: [{ type: 'text', text: '查天气' }] }],
-      tools: [{ type: 'function', function: { name: 'get_weather', description: '查天气', parameters: { type: 'object', properties: { location: { type: 'string' } } } } }],
-    },
-    QINGYAN_MODELS[0],
-  );
-  const toolPrompt = withTools.messages[0].content[0].text;
-  check('工具说明写进 system 段', toolPrompt.includes('<|system|>') && toolPrompt.includes('get_weather'));
-  check('约定了 JSON 输出格式', toolPrompt.includes('"tool_calls"'));
-
-  // 工具调用解析：只认本次声明过的工具。
-  const declared = new Set(['get_weather']);
-  const parsed = parseQingyanToolCalls('好的\n{"tool_calls":[{"name":"get_weather","arguments":{"location":"北京"}}]}', declared);
-  check('能解析出工具调用', parsed?.calls?.length === 1 && parsed.calls[0].name === 'get_weather');
-  check('参数是 JSON 字符串', parsed?.calls[0].arguments === '{"location":"北京"}');
-  check('正文里去掉工具 JSON', parsed?.text === '好的', JSON.stringify(parsed?.text));
-  check('未声明的工具不认', parseQingyanToolCalls('{"tool_calls":[{"name":"rm_rf","arguments":{}}]}', declared) === undefined);
-  check('没有 tool_calls 时不解析', parseQingyanToolCalls('普通回答', declared) === undefined);
-  check('字符串里的括号不影响截取', (extractJsonObject('他说 {"tool_calls":[{"name":"a(b)"}]} 结束', 'tool_calls') ?? '').includes('a(b)'));
-
-  // 增量分片 + 结束全文快照：结束快照不能把正文再发一遍。
-  const part = (logic_id, status, content) => ({
-    logic_id, status, role: 'assistant', model: 'moe_54', content,
-  });
-  const events = [
-    { id: '1', conversation_id: 'abcdefabcdefabcdefabcdef', assistant_id: 'x', status: 'init', parts: [] },
-    { status: 'init', parts: [part('L1', 'init', [{ type: 'think', think: '让我' }])] },
-    { status: 'init', parts: [part('L1', 'init', [{ type: 'think', think: '思考' }])] },
-    { status: 'init', parts: [part('L2', 'init', [{ type: 'text', text: '我是' }])] },
-    { status: 'init', parts: [part('L2', 'init', [{ type: 'text', text: '清言' }])] },
-    { status: 'init', parts: [part('L2', 'finish', [{ type: 'text', text: '我是清言' }])] },
-    { status: 'finish', parts: [part('L2', 'finish', [{ type: 'text', text: '我是清言' }])] },
-  ];
-
-  const originalFetch = globalThis.fetch;
-  const calls = [];
-  globalThis.fetch = async (url, init) => {
-    calls.push({ url: String(url), init });
-    if (String(url).includes('/conversation/delete')) {
-      return new Response(JSON.stringify({ status: 0, message: 'success' }), { status: 200, headers: { 'content-type': 'application/json' } });
-    }
-    const encoder = new TextEncoder();
-    const body = new ReadableStream({
-      start(controller) {
-        for (const event of events) controller.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
-        controller.close();
-      },
-    });
-    return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } });
-  };
-
-  try {
-    const chunks = [];
-    for await (const chunk of provider.stream({
-      model: 'glm47',
-      messages: [{ role: 'user', content: [{ type: 'text', text: '介绍下你自己' }] }],
-    })) {
-      chunks.push(chunk);
-    }
-    const text = chunks.filter((c) => c.type === 'text-delta').map((c) => c.text).join('');
-    const reasoning = chunks.filter((c) => c.type === 'reasoning-delta').map((c) => c.text).join('');
-    check('正文按增量拼接', text === '我是清言', JSON.stringify(text));
-    check('结束快照不重复发正文', chunks.filter((c) => c.type === 'text-delta').length === 2, String(chunks.filter((c) => c.type === 'text-delta').length));
-    check('思考进 reasoning 块', reasoning === '让我思考', JSON.stringify(reasoning));
-    check('正常收尾', chunks.at(-1)?.type === 'finish' && chunks.at(-1)?.reason?.kind === 'stop');
-    check('请求打到了清言的 assistant/stream', calls[0]?.url.includes('/chatglm/backend-api/assistant/stream'), calls[0]?.url);
-    check('请求带 Bearer 头', String(calls[0]?.init?.headers?.Authorization ?? '').startsWith('Bearer '));
-    check('请求体是单条 user 消息', JSON.parse(calls[0].init.body).messages.length === 1);
-
-    // 工具调用：正文是 JSON 时还原成结构化调用。
-    const toolEvents = [
-      { status: 'init', parts: [part('L3', 'finish', [{ type: 'text', text: '{"tool_calls":[{"name":"get_weather","arguments":{"location":"北京"}}]}' }])] },
-      { status: 'finish', parts: [part('L3', 'finish', [{ type: 'text', text: '{"tool_calls":[{"name":"get_weather","arguments":{"location":"北京"}}]}' }])] },
-    ];
-    globalThis.fetch = async (url) => {
-      calls.push({ url: String(url), init: undefined });
-      if (String(url).includes('/conversation/delete')) {
-        return new Response(JSON.stringify({ status: 0 }), { status: 200, headers: { 'content-type': 'application/json' } });
-      }
-      const encoder = new TextEncoder();
-      const body = new ReadableStream({
-        start(controller) {
-          for (const event of toolEvents) controller.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
-          controller.close();
-        },
-      });
-      return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } });
-    };
-
-    const toolChunks = [];
-    for await (const chunk of provider.stream({
-      model: 'glm47',
-      messages: [{ role: 'user', content: [{ type: 'text', text: '查北京天气' }] }],
-      tools: [{ type: 'function', function: { name: 'get_weather', description: '查天气', parameters: { type: 'object', properties: { location: { type: 'string' } } } } }],
-    })) {
-      toolChunks.push(chunk);
-    }
-    const callDelta = toolChunks.find((c) => c.type === 'tool-call-delta');
-    check('工具调用被还原成结构化调用', callDelta?.name === 'get_weather', JSON.stringify(callDelta));
-    check('工具参数带上了', callDelta?.argumentsDelta === '{"location":"北京"}', JSON.stringify(callDelta?.argumentsDelta));
-    check('工具 JSON 不当正文发出去', toolChunks.filter((c) => c.type === 'text-delta').length === 0);
-    check('按工具调用收尾', toolChunks.at(-1)?.reason?.kind === 'tool-calls', JSON.stringify(toolChunks.at(-1)));
-
-    // 没配凭据时给出明确错误，而不是挂掉。
-    const noCred = createQingyanChatProvider({ credentialOf: async () => undefined });
-    const failed = [];
-    for await (const chunk of noCred.stream({ model: 'glm47', messages: [] })) failed.push(chunk);
-    check('没凭据时以错误收尾', failed.at(-1)?.reason?.kind === 'error' && failed.at(-1)?.reason?.failure?.code === 'NO_CREDENTIAL', JSON.stringify(failed.at(-1)));
-  } finally {
-    globalThis.fetch = originalFetch;
-  }
-}
-
-
-console.log('[15b] BaseChatAdapter：正文里的工具标记还原（WorkBuddy 回归）');{
-  // WorkBuddy（hy4flash）在长上下文下把工具调用当正文复述。基类必须把
-  // gate 传给 finishChunks：否则标记原样当正文显示、turn 直接 completed、
-  // 工具从未执行 —— 表现就是「说一句、一串代码、就结束」。
-  const ID = '6124c78e';
-  const markup = `<tool_calls:${ID}><tool_call:${ID}>pwsh<arg_key:${ID}>command</arg_key:${ID}><arg_value:${ID}>echo hi</arg_value:${ID}></tool_call:${ID}></tool_calls:${ID}>`;
-  const encoder = new TextEncoder();
-  const sse = (delta) => `data: ${JSON.stringify({ choices: [{ index: 0, delta }] })}\n\n`;
-  const events = [sse({ content: '我先看看。' }), sse({ content: markup }), 'data: [DONE]\n\n'];
-
-  const originalFetch = globalThis.fetch;
-  globalThis.fetch = async () =>
-    new Response(
-      new ReadableStream({
-        start(controller) {
-          for (const event of events) controller.enqueue(encoder.encode(event));
-          controller.close();
-        },
-      }),
-      { status: 200, headers: { 'content-type': 'text/event-stream' } },
-    );
-
-  try {
-    const adapter = new BaseChatAdapter({
-      provider: 'mst-workbuddy',
-      displayName: 'WorkBuddy',
-      endpoint: () => 'https://copilot.tencent.com/v2/chat/completions',
-      headers: () => ({}),
-      requestBody: (options, model) => ({ model: model.id, stream: true, messages: [] }),
-      validate: () => {},
-      listModels: async () => [{ id: 'hy4flash', name: 'hy4flash' }],
-    });
-
-    const chunks = [];
-    for await (const chunk of adapter.stream({
-      model: 'hy4flash',
-      messages: [],
-      tools: [{ type: 'function', function: { name: 'pwsh', parameters: { type: 'object', properties: { command: {} }, required: ['command'] } } }],
-    })) {
-      chunks.push(chunk);
-    }
-
-    const text = chunks.filter((c) => c.type === 'text-delta').map((c) => c.text).join();
-    check(
-      '正文里的工具标记被还原成结构化调用',
-      chunks.some((c) => c.type === 'block-end' && c.block?.type === 'tool-call' && c.block.name === 'pwsh'),
-    );
-    check('标记文本从正文剔除', text === '我先看看。', JSON.stringify(text));
-    check('按工具调用收尾', chunks.at(-1)?.type === 'finish' && chunks.at(-1).reason.kind === 'tool-calls');
-
-    // 没声明工具时一律不还原：标记当普通正文，finish 仍是 stop。
-    const plain = [];
-    for await (const chunk of adapter.stream({ model: 'hy4flash', messages: [] })) plain.push(chunk);
-    const plainText = plain.filter((c) => c.type === 'text-delta').map((c) => c.text).join();
-    check('未声明工具时不还原标记', plainText.includes(markup), JSON.stringify(plainText.slice(0, 40)));
-    check('未声明工具时按 stop 收尾', plain.at(-1)?.reason?.kind === 'stop', JSON.stringify(plain.at(-1)?.reason));
-  } finally {
-    globalThis.fetch = originalFetch;
-  }
-}
-
-console.log('[15c] WorkBuddy：DSH 扁平 tools 必须重映射成 OpenAI 形状');
-{
-  // 实测：扁平形状上游虽回 200，但模型退化（狂发工具调用、0 正文、finish=length），
-  // 表现为「一个请求就截断」。与 declarative / trae 适配器同一口径。
-  const originalFetch = globalThis.fetch;
-  const sent = [];
-  globalThis.fetch = async (url, init) => {
-    sent.push({ url: String(url), body: init?.body });
-    if (String(url).includes('/v3/config')) {
-      return new Response(JSON.stringify({ data: { models: [{ id: 'hy4flash', name: 'hy4flash' }] } }), { status: 200, headers: { 'content-type': 'application/json' } });
-    }
-    const encoder = new TextEncoder();
-    const body = new ReadableStream({
-      start(controller) {
-        controller.enqueue(encoder.encode('data: {"choices":[{"delta":{},"finish_reason":"tool_calls"}]}\n\ndata: [DONE]\n\n'));
-        controller.close();
-      },
-    });
-    return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } });
-  };
-
-  try {
-    const { createWorkBuddyChatProvider } = await import('../lib/adapters/workbuddy-chat.mjs');
-    const provider = createWorkBuddyChatProvider({ credentialOf: async () => ({ token: 't', extra: {} }) });
-    for await (const _chunk of provider.stream({
-      model: 'hy4flash',
-      messages: [],
-      tools: [{ name: 'pwsh', description: '执行命令', parameters: { type: 'object', properties: { command: { type: 'string' } } } }],
-    })) { /* drain */ }
-
-    const body = JSON.parse(sent.find((call) => String(call.url).includes('/v2/chat/completions'))?.body ?? '{}');
-    const tool = body.tools?.[0];
-    check('请求体带 tools', Array.isArray(body.tools) && body.tools.length === 1);
-    check('工具是 OpenAI 形状（type/function 包装）', tool?.type === 'function' && tool?.function?.name === 'pwsh', JSON.stringify(tool?.function?.name));
-    check('工具 schema 保留', JSON.stringify(tool?.function?.parameters) === JSON.stringify({ type: 'object', properties: { command: { type: 'string' } } }));
-    check('tool_choice 归一为字符串', body.tool_choice === 'auto', String(body.tool_choice));
-  } finally {
-    globalThis.fetch = originalFetch;
-  }
-}
-
 console.log('[16] 凭据记录格式与旧记录迁移');
 {
   // DSH 的凭据库只认 <scope>/<id>，两段都要匹配 ^[a-z][a-z0-9-]*$。
@@ -1212,85 +858,16 @@ console.log('[16] 凭据记录格式与旧记录迁移');
   }
 }
 
-console.log('[17] 智谱清言：模型积分实测');
-{
-  // 标签：实测为 0 说不扣积分，正数给近似值，没有数据就没有标签。
-  check('实测为 0 标不扣积分', creditLabel({ credit: 0 }) === '不扣积分', creditLabel({ credit: 0 }));
-  check('实测为正数给近似值', creditLabel({ credit: 0.35 }) === '约 0.35 积分/条', creditLabel({ credit: 0.35 }));
-  check('没有实测就没有标签', creditLabel(undefined) === undefined);
-
-  // 过期判定：没数据、不是今天、少了模型都算过期。
-  const today = ratesDay();
-  check('没数据算过期', ratesAreStale(undefined, ['glm47']) === true);
-  check('不是今天算过期', ratesAreStale({ day: '1999-01-01', models: { glm47: {} } }, ['glm47']) === true);
-  check('少了模型算过期', ratesAreStale({ day: today, models: {} }, ['glm47']) === true);
-  check('当天齐全不过期', ratesAreStale({ day: today, models: { glm47: { credit: 0 } } }, ['glm47']) === false);
-
-  // 缓存读写。
-  const dir = await mkdtemp(join(tmpdir(), 'mst-tira-rates-'));
-  try {
-    await writeRates(dir, { day: today, models: { glm47: { credit: 0, chars: 100 } } });
-    const read = await readRates(dir);
-    check('缓存能读回来', read?.models?.glm47?.credit === 0, JSON.stringify(read));
-    check('缓存写在 DSH_HOME 下', (await readFile(join(dir, RATES_FILE), 'utf8')).includes('glm47'));
-  } finally {
-    await rm(dir, { recursive: true, force: true });
-  }
-
-  // 实测：假 fetch 模拟「发消息前 100 积分、发完 99.65」。
-  const originalFetch = globalThis.fetch;
-  const calls = [];
-  let balance = 100;
-  const event = (status) =>
-    `data: ${JSON.stringify({
-      id: 'e1',
-      conversation_id: 'abcdefghijklmnopqrstuvwx',
-      assistant_id: 'a',
-      parts: [{ logic_id: 'l1', status: 'finish', role: 'assistant', model: 'glm47', content: [{ type: 'text', text: '我是清言助手。' }] }],
-      status,
-    })}\n`;
-  const sse = `${event('init')}\n${event('finish')}\n`;
-  globalThis.fetch = async (url, init) => {
-    const target = String(url);
-    calls.push({ url: target, method: init?.method });
-    const json = (payload, status = 200) =>
-      new Response(JSON.stringify(payload), { status, headers: { 'content-type': 'application/json' } });
-    if (target.includes('/user-api/user/info')) return json({ status: 0, result: { member_info: { left_score: balance } } });
-    if (target.includes('/backend-api/assistant/stream')) {
-      balance = 99.65;
-      return new Response(sse, { status: 200, headers: { 'content-type': 'text/event-stream' } });
-    }
-    if (target.includes('/conversation/delete')) return json({ status: 0, message: 'success' });
-    return json({ status: 40003, message: 'unexpected' }, 400);
-  };
-  try {
-    const measured = await measureQingyanCredit({ credential: { token: 't' }, assistantId: 'a' });
-    check('实测出消耗积分', Math.abs(measured.credit - 0.35) < 0.001, String(measured.credit));
-    check('实测统计到输出字数', measured.chars === 7, String(measured.chars));
-    check('实测后自建会话被删掉', calls.some((call) => call.url.includes('/conversation/delete')));
-  } finally {
-    globalThis.fetch = originalFetch;
-  }
-
-  // 模型名带标签；没有实测数据就不加。
-  const labeled = await createQingyanChatProvider({
-    credentialOf: async () => ({ token: 't' }),
-    creditLabels: async () => ({ glm47: '不扣积分' }),
-  }).listModels();
-  check('模型名带上实测标签', labeled.find((model) => model.id === 'glm47')?.name === 'GLM-4.7 · 不扣积分', labeled[0]?.name);
-  const plain = await createQingyanChatProvider({ credentialOf: async () => ({ token: 't' }) }).listModels();
-  check('没有实测就不加标签', plain.find((model) => model.id === 'glm47')?.name === 'GLM-4.7', plain[0]?.name);
-}
-
-console.log('[18] 商汤小浣熊：签到与积分（不提供模型）');
+console.log('[18] 商汤小浣熊：签到与积分');
 {
   const spec = PLATFORMS.find((entry) => entry.id === 'xiaohuanxiong');
   check('小浣熊已进目录', spec !== undefined);
   check('小浣熊支持签到与积分', spec.checkin !== null && spec.usage !== null);
   check('小浣熊积分走余额接口', /points\/v1\/balance/.test(spec.usage.url));
   check('小浣熊签到用登录心跳', /devices_current_heartbeat/.test(spec.checkin.claimUrl));
-  check('小浣熊默认走授权粘贴', defaultAuthOf(spec) === 'authorize');
-  check('小浣熊不注册模型（官方限制非客户端调用）', spec.endpoints.chat === '' && spec.endpoints.models === '');
+  check('小浣熊默认走本地客户端', defaultAuthOf(spec) === 'local');
+  check('小浣熊保留授权方式', authMethodsOf(spec).join(',') === 'local,authorize');
+  check('小浣熊不暴露模型地址', !('endpoints' in spec));
 
   check('小浣熊凭据可从 cookie 取 xhx_token', parseXhxGrant('a=1; xhx_token=abc123; b=2')?.token === 'abc123');
   check('小浣熊裸 token 也能解析', parseXhxGrant('abc123').token === 'abc123');
@@ -1337,6 +914,30 @@ console.log('[18] 商汤小浣熊：签到与积分（不提供模型）');
     const heartbeat = calls.find((call) => call.url.includes('devices_current_heartbeat'));
     check('签到发的是登录心跳', heartbeat.method === 'POST' && heartbeat.body === '{}');
     check('心跳带平台与设备号头', heartbeat.headers['x-client-platform'] === 'web' && typeof heartbeat.headers['x-client-device-id'] === 'string');
+
+    // 桌面客户端 token（auth.json 的明文 JWT）必须走 desktop 形态，否则上游报 100002。
+    const officeCredential = { token: 'office-jwt', source: 'raccoon-office-local' };
+    await adapter.claimCheckin(officeCredential);
+    const officeHeartbeat = calls.filter((call) => call.url.includes('devices_current_heartbeat')).pop();
+    check(
+      '客户端 token 的心跳用 desktop 形态',
+      officeHeartbeat.headers['x-client-platform'] === 'desktop' && officeHeartbeat.headers['x-client-version'] !== '',
+      JSON.stringify({ platform: officeHeartbeat.headers['x-client-platform'], version: officeHeartbeat.headers['x-client-version'] }),
+    );
+
+    const authDir = await mkdtemp(join(tmpdir(), 'xhx-auth-'));
+    const authPath = join(authDir, 'auth.json');
+    const jwt = (exp) => `eyJhbGciOiJIUzI1NiJ9.${Buffer.from(JSON.stringify({ exp })).toString('base64url')}.sig`;
+    await writeFile(authPath, JSON.stringify({ access_token: jwt(Math.floor(Date.now() / 1000) + 3600) }), 'utf8');
+    const localCredential = await extractXhxLocalCredential([authPath]);
+    check(
+      '从客户端 auth.json 读出 access_token',
+      localCredential?.source === 'raccoon-office-local' && localCredential.token.startsWith('eyJ'),
+      JSON.stringify(localCredential && { source: localCredential.source, len: localCredential.token.length }),
+    );
+    await writeFile(authPath, JSON.stringify({ access_token: jwt(Math.floor(Date.now() / 1000) - 3600) }), 'utf8');
+    check('过期 JWT 当作没有凭据', (await extractXhxLocalCredential([authPath])) === undefined);
+    await rm(authDir, { recursive: true, force: true });
 
     const usage = await adapter.usage({ token: 'xhx-token' });
     check('小浣熊积分余额读得到', usage.total === 900 && usage.balance.cash === 100 && usage.balance.gift === 800, JSON.stringify(usage));

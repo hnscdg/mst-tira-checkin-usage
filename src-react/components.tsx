@@ -4,16 +4,14 @@ import type { AuthMethod, AuthSession, CheckinRow, PlatformRow, UsageState } fro
 
 type Translate = (key: string) => string;
 
-/** 配置编辑器里正在编辑的五项内容：对话、模型目录、签到（状态/领取）、积分。 */
+/** 配置编辑器只保留签到（状态/领取）与积分地址。 */
 export interface Draft {
-  chat: string;
-  models: string;
   checkinStatusUrl: string;
   checkinClaimUrl: string;
   usageUrl: string;
 }
 
-export const EMPTY_DRAFT: Draft = { chat: '', models: '', checkinStatusUrl: '', checkinClaimUrl: '', usageUrl: '' };
+export const EMPTY_DRAFT: Draft = { checkinStatusUrl: '', checkinClaimUrl: '', usageUrl: '' };
 
 export function PanelIcon(): React.ReactElement {
   return React.createElement(
@@ -64,10 +62,10 @@ function quotaNoteOf(quota: UsageState['quota'], t: Translate): string | undefin
   return quota.label === undefined ? head : `${head}（${quota.label}）`;
 }
 
-/** 账户余额明细：现金 + 赠金 + 代金券。 */
+/** 账户积分明细：无货币字段时不能默认附加 ¥。 */
 function balanceNoteOf(balance: UsageState['balance'], t: Translate): string | undefined {
   if (balance === undefined || typeof balance.total !== 'number') return undefined;
-  return `${t('balanceLabel')} ¥${balance.total.toFixed(2)}`;
+  return `${t('balanceLabel')} ${balance.total.toFixed(2)}`;
 }
 
 /** 凭据获取方式的展示名。 */
@@ -143,7 +141,8 @@ export function PlatformRowView({
   lastResult?: CheckinRow;
 }): React.ReactElement {
   const [answer, setAnswer] = React.useState('');
-  const credits = row.usage?.total ?? row.checkin?.credits;
+  // 余额只能来自积分接口；签到奖励不能冒充当前可用余额。
+  const credits = row.usage?.total;
   const checkedIn = row.checkin?.checkedIn === true;
   // 套餐额度与账户余额可能同时存在：主数字只放一个，另一个写成明细行。
   const notes = [quotaNoteOf(row.usage?.quota, t), balanceNoteOf(row.usage?.balance, t)].filter(
@@ -153,7 +152,6 @@ export function PlatformRowView({
   const meta: string[] = [];
   if (row.credential.sourceLabel !== undefined) meta.push(`${t('source')}: ${row.credential.sourceLabel}`);
   if (row.checkinSupported) meta.push(t('checkinSupported'));
-  if (row.modelSupported) meta.push(t('modelSupported'));
 
   return React.createElement(
     'div',
@@ -193,7 +191,7 @@ export function PlatformRowView({
       'div',
       { className: 'mst-tirc__tags' },
       React.createElement(Tag, { tone: row.status === 'ready' ? 'ok' : 'warn' }, row.status === 'ready' ? t('statusReady') : t('statusUnconfigured')),
-      row.checkinSupported
+      row.checkinSupported && row.status === 'ready' && row.restriction === undefined && row.checkin?.error === undefined
         ? React.createElement(Tag, { tone: checkedIn ? 'ok' : undefined }, checkedIn ? t('checkedIn') : t('notCheckedIn'))
         : null,
       // 风控冷却单独一个徽标：写明几点恢复，别让用户以为再点一次就能好。
@@ -204,8 +202,6 @@ export function PlatformRowView({
       lastResult !== undefined && lastResult.status !== 'restricted' && !(lastResult.status === 'already' && checkedIn)
         ? React.createElement(Tag, { tone: lastResult.status === 'claimed' ? 'ok' : 'warn' }, rowResultLabel(lastResult.status, t))
         : null,
-      // 平台名旁边已经写了「需填地址」，这里就不再重复一个徽标。
-      !row.modelSupported && row.verified ? React.createElement(Tag, { tone: 'warn' }, t('needsEndpoint')) : null,
       // 上游要求客户端签名这类「插件做不到」的情况，明确标出来，不留空白。
       row.checkinSupported === false && row.checkinUnavailableReason !== undefined
         ? React.createElement(Tag, { tone: 'warn' }, t('checkinUnavailable'))
@@ -224,6 +220,12 @@ export function PlatformRowView({
       : null,
     row.restriction !== undefined
       ? React.createElement('p', { className: 'mst-tirc__notes mst-tirc__muted' }, t('restrictionHint'))
+      : null,
+    row.usage?.error !== undefined
+      ? React.createElement('p', { className: 'mst-tirc__result mst-tirc__muted' }, `${t('creditsError')}: ${row.usage.error}`)
+      : null,
+    row.checkin?.error !== undefined
+      ? React.createElement('p', { className: 'mst-tirc__result mst-tirc__muted' }, `${t('checkinError')}: ${row.checkin.error}`)
       : null,
     lastResult?.message !== undefined && lastResult.status !== 'claimed'
       ? React.createElement('p', { className: 'mst-tirc__result mst-tirc__muted' }, lastResult.message)
@@ -327,18 +329,6 @@ export function PlatformRowView({
           'div',
           { className: 'mst-tirc__editor' },
           React.createElement(Field, {
-            label: t('chatUrl'),
-            value: draft.chat,
-            placeholder: row.defaultEndpoints.chat || 'https://…/v1/chat/completions',
-            onChange: (value: string) => onDraftChange({ chat: value }),
-          }),
-          React.createElement(Field, {
-            label: t('modelsUrl'),
-            value: draft.models,
-            placeholder: row.defaultEndpoints.models || 'https://…/v1/models',
-            onChange: (value: string) => onDraftChange({ models: value }),
-          }),
-          React.createElement(Field, {
             label: t('checkinStatusUrl'),
             value: draft.checkinStatusUrl,
             placeholder: row.checkinDefaults?.statusUrl || 'https://…/checkin/status',
@@ -371,8 +361,6 @@ export function PlatformRowView({
 export function draftFrom(row: PlatformRow): Draft {
   const override = (row.overrides ?? {}) as Record<string, string | undefined>;
   return {
-    chat: row.endpoints.chat === row.defaultEndpoints.chat ? '' : row.endpoints.chat,
-    models: row.endpoints.models === row.defaultEndpoints.models ? '' : row.endpoints.models,
     checkinStatusUrl: typeof override.statusUrl === 'string' ? override.statusUrl : '',
     checkinClaimUrl: typeof override.claimUrl === 'string' ? override.claimUrl : '',
     usageUrl: typeof override.usageUrl === 'string' ? override.usageUrl : '',
@@ -383,13 +371,17 @@ export function draftFrom(row: PlatformRow): Draft {
 export function applyDraft(overrides: Record<string, unknown>, id: string, draft: Draft): Record<string, unknown> {
   const next: Record<string, unknown> = { ...overrides };
   const entry: Record<string, string> = {};
-  if (draft.chat.trim() !== '') entry.chat = draft.chat.trim();
-  if (draft.models.trim() !== '') entry.models = draft.models.trim();
   if (draft.checkinStatusUrl.trim() !== '') entry.statusUrl = draft.checkinStatusUrl.trim();
   if (draft.checkinClaimUrl.trim() !== '') entry.claimUrl = draft.checkinClaimUrl.trim();
   if (draft.usageUrl.trim() !== '') entry.usageUrl = draft.usageUrl.trim();
 
-  if (Object.keys(entry).length === 0) delete next[id];
-  else next[id] = entry;
+  // 旧版 chat/models 地址不再使用，也不在保存当前平台业务地址时写回。
+  const previous = overrides[id];
+  const retained = previous !== null && typeof previous === 'object' && !Array.isArray(previous)
+    ? Object.fromEntries(Object.entries(previous).filter(([key]) => !['chat', 'models', 'statusUrl', 'claimUrl', 'usageUrl'].includes(key)))
+    : {};
+  const merged = { ...retained, ...entry };
+  if (Object.keys(merged).length === 0) delete next[id];
+  else next[id] = merged;
   return next;
 }

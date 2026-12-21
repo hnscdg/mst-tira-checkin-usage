@@ -49,14 +49,6 @@ export const CSS = `
 
 .mst-tirc__list { display: flex; flex-direction: column; gap: 10px; }
 
-/* 分组：可用模型的在上，纯签到的在下；标题条本身不占卡片样式。 */
-.mst-tirc__group { display: flex; flex-direction: column; gap: 2px; }
-.mst-tirc__group--checkin { margin-top: 4px; padding-top: 6px; border-top: 1px dashed var(--mst-line); }
-.mst-tirc__groupTitle { font-weight: 600; font-size: 13px; }
-.mst-tirc__group--model .mst-tirc__groupTitle { color: var(--mst-accent); }
-.mst-tirc__group--checkin .mst-tirc__groupTitle { color: var(--mst-muted); }
-.mst-tirc__groupHint { color: var(--mst-muted); font-size: 12px; margin: 0 0 4px; }
-
 /* 每个平台一张卡片：正文全宽，操作统一收在底部一行。 */
 .mst-tirc__row {
   display: flex;
@@ -159,26 +151,4 @@ export const CSS = `
 }
 .mst-tirc__muted { color: var(--mst-muted); }
 .mst-tirc__result { font-size: 12px; }
-
-/* 输入框下方的积分合计（conversation.composer.dock）。 */
-.mst-tirc__dock {
-  --mst-muted: var(--dsw-alias-text-neutral-secondary, rgba(120,120,120,.95));
-  --mst-text: var(--dsw-alias-text-neutral, currentColor);
-  --mst-warn: var(--dsw-alias-text-warning, #b26a00);
-
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 4px 8px;
-  padding: 2px 4px 4px;
-  font-size: 12px;
-  line-height: 1.5;
-  color: var(--mst-muted);
-  font-variant-numeric: tabular-nums;
-}
-.mst-tirc__dockLabel { white-space: nowrap; }
-.mst-tirc__dockValue { font-weight: 600; color: var(--mst-text); }
-.mst-tirc__dockItems { display: inline-flex; flex-wrap: wrap; gap: 2px 10px; }
-.mst-tirc__dockItem { white-space: nowrap; }
-.mst-tirc__dock--error { color: var(--mst-warn); }
 `;

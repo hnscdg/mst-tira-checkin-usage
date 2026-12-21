@@ -1,11 +1,10 @@
 /**
  * mst-tira-checkin-usage — Host half.
  *
- * 一个插件同时做三件事：
+ * 一个插件只做两件事：
  * 1. **签到**：每个平台一个适配器，统一由 `lib/engine.mjs` 调度（每天一次、
  *    首发随机错开、失败退避、设备锁判定）。
  * 2. **用量**：只读查询积分与领取状态，供侧栏面板显示。
- * 3. **模型接入**：把各平台注册成 DSH 的模型 provider，可以直接选用。
  *
  * 凭据从不经过本文件：`ctx.credentials` 负责存储，`ctx.authorization` 负责
  * 浏览器授权。本插件只保留「三级回退顺序」这一个策略。
@@ -19,14 +18,33 @@ import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 
 import { createAutoCheckin } from './lib/engine.mjs';
-import { createQingyanRateManager } from './lib/qingyan-rates.mjs';
-import { QINGYAN_MODELS, measureQingyanCredit } from './lib/adapters/qingyan-chat.mjs';
 import { migrateLegacyCredentialKeys } from './lib/credentials/migrate.mjs';
 import { buildRegistry } from './lib/registry.mjs';
 import { readProgress, writeProgress } from './lib/store.mjs';
 
 const ROUTE_PREFIX = '/mst-tira';
 const DEFAULT_SETTINGS = { autoCheckin: false, autoCheckinMinuteOfDay: 9 * 60, overrides: {}, authMethods: {} };
+
+/**
+ * 设置只保留四个已知字段。
+ *
+ * 早先版本把对话地址和模型目录地址存在 overrides[id].chat / models 里；
+ * 现在按字段白名单重建对象，历史文件里的这些值（以及任何其它未知顶层字段）
+ * 读取时丢弃、写回时也不会复活。
+ */
+function sanitizeSettings(value) {
+  const next = value !== null && typeof value === 'object' && !Array.isArray(value) ? value : {};
+  const overrides = {};
+  const source = next.overrides !== null && typeof next.overrides === 'object' && !Array.isArray(next.overrides) ? next.overrides : {};
+  for (const [id, row] of Object.entries(source)) {
+    if (row === null || typeof row !== 'object' || Array.isArray(row)) continue;
+    const business = Object.fromEntries(Object.entries(row).filter(([field]) => ['statusUrl', 'claimUrl', 'usageUrl', 'needsDeviceId'].includes(field)));
+    if (Object.keys(business).length > 0) overrides[id] = business;
+  }
+  const authMethods = next.authMethods !== null && typeof next.authMethods === 'object' && !Array.isArray(next.authMethods) ? next.authMethods : {};
+  const minute = Number.isFinite(next.autoCheckinMinuteOfDay) ? next.autoCheckinMinuteOfDay : DEFAULT_SETTINGS.autoCheckinMinuteOfDay;
+  return { autoCheckin: next.autoCheckin === true, autoCheckinMinuteOfDay: minute, overrides, authMethods };
+}
 
 /**
  * 自动签到的检查间隔：8 小时。
@@ -83,30 +101,12 @@ export function apply(ctx) {
     }
   };
 
-  /**
-   * 清言模型积分消耗的实测管理器。
-   *
-   * 上游不给 per-model 倍率（Trae 的 `consumption_rate.rate` 清言没有对应字段），
-   * 所以只能自己量：发一条固定探针，比对前后的积分余额。
-   * 声明在 registry 之前是因为要用它的 labelMap，赋值在之后（闭包里晚取）。
-   */
-  let qingyanRates;
-
   const registry = buildRegistry({
     credentials: () => service('credentials'),
     authorization: () => service('authorization'),
     logger,
-    qingyanCreditLabels: async () => (qingyanRates === undefined ? {} : qingyanRates.labelMap()),
     // 上游风控冷却（如 restricted 错误码）存在这里，重启后仍然生效。
     dshHome,
-  });
-
-  qingyanRates = createQingyanRateManager({
-    dshHome,
-    models: QINGYAN_MODELS,
-    logger,
-    credentialOf: async () => registry.entry('qingyan')?.chain.resolve(),
-    measure: async (model, credential) => measureQingyanCredit({ credential, assistantId: model.assistantId }),
   });
 
   /**
@@ -149,16 +149,15 @@ export function apply(ctx) {
   async function loadSettings() {
     if (cachedSettings !== undefined) return cachedSettings;
     try {
-      const parsed = JSON.parse(await readFile(settingsPath, 'utf8'));
-      cachedSettings = { ...DEFAULT_SETTINGS, ...parsed };
+      cachedSettings = sanitizeSettings(JSON.parse(await readFile(settingsPath, 'utf8')));
     } catch {
-      cachedSettings = { ...DEFAULT_SETTINGS };
+      cachedSettings = sanitizeSettings({});
     }
     return cachedSettings;
   }
 
   async function saveSettings(patch) {
-    const merged = { ...(await loadSettings()), ...(patch ?? {}) };
+    const merged = sanitizeSettings({ ...(await loadSettings()), ...(patch ?? {}) });
     cachedSettings = merged;
     // 端点和获取方式都立即生效，不需要重启插件。
     registry.setOverrides(merged.overrides);
@@ -188,22 +187,6 @@ export function apply(ctx) {
 
   // 授权流程等授权服务就绪后再注册；服务不来也没关系，面板会走自带兜底。
   whenService('authorization', () => registry.registerFlows());
-
-  /* -------------------------------------------------------------- 模型接入 */
-
-  // 模型接入同理：等 llm 服务就绪再注册 provider。
-  whenService('llm', () => {
-    const llm = service('llm');
-    if (llm === undefined) return;
-    registry.registerModels(ctx, llm);
-    // 模型积分消耗：缓存过期就实测一次（实测会发探针消息、删掉自建会话）。
-    void qingyanRates
-      .refreshIfStale()
-      .then((changed) => {
-        if (changed === true) ctx.emit?.('llm/models-updated', 'mst-qingyan');
-      })
-      .catch(() => {});
-  });
 
   /* ---------------------------------------------------------------- 签到循环 */
 

@@ -3,7 +3,6 @@
 import React from 'react';
 
 import CheckinPage from './CheckinPage';
-import CreditsDock from './CreditsDock';
 import { NS, PANEL_ID } from './constants';
 import { PanelIcon } from './components';
 import { injectStyle } from './host';
@@ -30,18 +29,9 @@ export function apply(ctx: PluginContext): void {
     const offMain = ctx.slots.inject('main', () =>
       ctx.slots.register({ name: 'main', key: PANEL_ID, locale: NS }, () => React.createElement(CheckinPage, { t })),
     );
-    // 输入框工具栏右侧（模型选择器旁）：只显示当前选中模型所属平台的积分。
-    const offDock = ctx.slots.inject('conversation.input.right', () =>
-      ctx.slots.register(
-        { name: 'conversation.input.right', id: 'mst-tira-credits', order: 6, locale: NS },
-        (props: { useProjection?: (key: 'modelSelection') => unknown }) =>
-          React.createElement(CreditsDock, { t, useProjection: props.useProjection }),
-      ),
-    );
     return () => {
       offPanel();
       offMain();
-      offDock();
     };
   }, 'mst-tira-checkin-usage: slots');
 }
