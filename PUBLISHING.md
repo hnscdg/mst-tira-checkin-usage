@@ -20,10 +20,10 @@ DSH CLI 没有 `dsh plugin publish`。市场的唯一上架动作是：**向列�
 | 市场卡片图标 | ✅ `assets/icon-180.png`（SVG 会被拒） |
 | 收录条目 YAML | ✅ `docs/market/entry.yml`，已用市场自己的校验逻辑本地预检通过 |
 | 仓库 topic `dsh-plugin` | ✅ 已设置 |
-| 发布提交与标签 | ✅ `aa59345`（release: 0.3.3）+ 附注标签 `v0.3.3`，2026-12-20 已推送到 `origin/main`；历史：`8bb8598`（release: 0.3.1，2026-12-19 14:13 UTC） |
-| `docs/market/index-entry.json` | ✅ `publishTimestamp` 已填（1797671886580，0.3.0 发布时点）；0.3.1 / 0.3.2 / 0.3.3 未改索引中的版本条目（git 来源走 GitHub main） |
-| 市场 PR | 🟡 **PR #24828 已开且已同步 0.3.3 文案**：<https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/24828>（分支 `hnscdg:feat/mst-tira-032`，head `352a5b2`）——条目 YAML 更新到 0.3.3：移除 TeleAgent 模型接入（官方限制非客户端调用，有封号风险），商汤小浣熊仅签到与积分，并移除官方 dd10daff97 补的「注册 HTTP 路由未接入准入」披露说明（0.3.2 已声明 `engines.dsh >= 0.2.3`）。PR 标题已同步。原 PR #24392 已被官方关闭合入 |
-| npm publish | ✅ 已发布 `mst-tira-checkin-usage@0.3.3`（2026-12-20，`dist-tags.latest` = `0.3.3`，`dsh.engines.dsh: ">=0.2.3"` 随包发布）。历史：0.3.2（2026-12-20 03:06 UTC）、0.3.1（2026-12-19 14:18 UTC）、0.3.0（09:41 UTC）均已发布；另有占位版本 `0.0.0-stage`（`stub: true`）待 `npm deprecate` 清理 |
+| 发布提交与标签 | ✅ `9f1a533`（0.4.0 收尾提交，npm `gitHead`）+ 附注标签 `v0.4.0`，2026-12-21 已推送到 `origin/main`；历史：`aa59345`（release: 0.3.3）、`8bb8598`（release: 0.3.1） |
+| `docs/market/index-entry.json` | ✅ `publishTimestamp` 已填（1797671886580，0.3.0 发布时点）；0.3.1 / 0.3.2 / 0.3.3 / 0.4.0 未改索引中的版本条目（git 来源走 GitHub main）；描述已在 0.4.0 同步为「仅签到与积分」 |
+| 市场 PR | 🟡 **PR #25283 已开**：<https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/25283>（分支 `hnscdg:feat/mst-tira-040`，head `2dd178a`，base 官方 `0f2b36b8`）——条目更新到 0.4.0：五个平台的签到与积分，移除全部模型 provider 表述，移除 AutoClaw / WorkBuddy，整条移除 TeleAgent，并移除官方补的「注册 HTTP 路由未接入准入」披露说明（`engines.dsh >= 0.3.0-rc.4` 已随 npm 发布）。历次：#24392（首发，已合入）、#24828（0.3.2 → 0.3.3，2026-12-20 已合入） |
+| npm publish | ✅ 已发布 `mst-tira-checkin-usage@0.4.0`（2026-12-21，`dist-tags.latest` = `0.4.0`，`dsh.engines.dsh: ">=0.3.0-rc.4"` 随包发布）。历史：0.3.3 / 0.3.2 / 0.3.1 / 0.3.0 均已发布；另有占位版本 `0.0.0-stage`（`stub: true`）待 `npm deprecate` 清理 |
 
 ## CI 会依次检查的 4 项
 
@@ -69,7 +69,7 @@ GitHub 仓库 → About 右侧齿轮 → Topics 添加 `dsh-plugin`。市场按 
 
 ### 4. 等满 1 天，再提 PR
 
-> 现状：PR 已在此前开好（#24392），仓库满 1 天后 gate 自动转通过；后续改动直接推同一分支。
+> 现状：#24392（首发）与 #24828（0.3.2 → 0.3.3 文案）均已合入；0.4.0 走新 PR #25283，后续改动直接推 `feat/mst-tira-040` 分支。
 
 Fork `https://github.com/awesome-dsh-plugin/awesome-dsh-plugin`，加一个文件：
 
