@@ -2,13 +2,18 @@
 
 本文件记录插件的重要变更；版本号遵循语义化版本。
 
-## [未发布]
+## [0.4.0] - 2026-12-21
 
 ### 移除
 
 - 移除所有平台的模型对话接入：不再注册 DSH LLM adapter、可配置 provider 或模型发现，不再发送清言模型积分探针；侧栏移除模型入口、对话/模型目录地址、按当前模型显示积分的控件。平台只保留签到、积分及对应凭据链。历史模型源码、模型适配器与探针已从仓库删除（含 `lib/adapters/*-chat.mjs`、`lib/chat-stream.mjs`、`lib/platforms/autoclaw.mjs` 与 `scripts/probe-model*.mjs`），npm 发布文件清单也不再包含这些路径。
 - 移除 AutoClaw 平台接入：签到需客户端签名，无法在插件中完成；侧栏不再展示该平台，也不再查询其积分或读取其本地登录态。已有宿主凭据与历史设置不自动删除。
 - 移除 WorkBuddy 平台接入：客户端登录态由它自己加密保存，插件读取的 `~/.dsh/workbuddy-vault` 需 `dsh-connect-workbuddy` 写入（本机不存在），浏览器 `codebuddy.cn` cookie 为 app-bound v20 加密无法解密；2026-12-21 实测确认读取不出。删除 `lib/platforms/workbuddy.mjs`、平台目录条目与相关测试，平台数改为五个。
+- **移除 TeleAgent（星辰 / 中国电信）通道**：该通道的第三方调用触发上游风控，账号被
+  限制 / 封停。为避免继续触发平台风控、保住账号可用，删除平台目录项、`mst-teleagent`
+  模型 provider、注册表分支，以及 `lib/platforms/teleagent.mjs` 与
+  `lib/adapters/teleagent-chat.mjs`；并已就此向平台提交书面说明与保证书。
+  其余平台（Trae / MiniMax Code / DuMate / 智谱清言 / 商汤小浣熊）不受影响。
 
 ### 调整
 
@@ -16,16 +21,6 @@
 - 插件设置只保留 `autoCheckin`、`autoCheckinMinuteOfDay`、`overrides`、`authMethods` 四个字段，历史设置文件里的其它顶层字段（含旧对话/模型目录地址）不再写回。
 - 市场索引条目 `docs/market/index-entry.json` 的描述与关键词与 `entry.yml` 对齐：只描述签到与积分，去掉 model provider 表述、已移除的 AutoClaw 与 `llm` 关键词。
 - 商汤小浣熊支持直接读桌面客户端登录态：`~/.office-raccoon/agent/config/auth.json` 的明文 `access_token`（JWT）作为本地凭据，用 Bearer 查积分、用 desktop 客户端头发登录心跳；过期 JWT 自动跳过，降级到浏览器授权或粘贴 `xhx_token`。
-
-## [0.4.0] - 2026-12-21
-
-### 移除
-
-- **移除 TeleAgent（星辰 / 中国电信）通道**：该通道的第三方调用触发上游风控，账号被
-  限制 / 封停。为避免继续触发平台风控、保住账号可用，删除平台目录项、`mst-teleagent`
-  模型 provider、注册表分支，以及 `lib/platforms/teleagent.mjs` 与
-  `lib/adapters/teleagent-chat.mjs`；并已就此向平台提交书面说明与保证书。
-  其余平台（Trae / WorkBuddy / MiniMax Code / DuMate / AutoClaw / 智谱清言 / 商汤小浣熊）不受影响。
 
 ### 新增
 
@@ -36,6 +31,11 @@
 
 ### 修复
 
+- **Trae 积分地址被测试污染**：`adapter-test` 的 `/settings` 测试把 `overrides.trae.usageUrl`
+  写成 `https://example.invalid/credits` 并落到用户真实设置，导致积分一直请求失败；
+  已清理该覆盖，并让测试在临时 `DSH_HOME` 下运行。
+- **MiniMax Code 缺少 `authHeaders`**：删除模型代码时误删 `Bearer` 基础头，通用用量
+  路径抛 `spec.authHeaders is not a function`；已补回，签名头仍由 `minimaxRequest` 叠加。
 - **AutoClaw「已登录但积分报用户未登录」**：客户端升级 / 双版本并存时，插件只读旧目录
   `%APPDATA%\AutoClaw-official\accounts\*.enc`（access token 已过期），实际在用的
   `%APPDATA%\AutoClaw\auth.json` 读不到；且该 token 自带 `Bearer ` 前缀又被拼一层，
