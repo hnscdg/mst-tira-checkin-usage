@@ -262,6 +262,19 @@ xiaohuanxiong.com 后，从开发者工具里复制 Cookie 中的 `xhx_token`（
 「登录按钮点了没反应」的根因。现在改成用到时现取，
 并在服务就绪后（`ctx.inject`）补注册授权流程。
 
+### 登录后自动读取浏览器登录态
+
+点「登录」打开页面后，插件会**自动去浏览器里找令牌**，读到就直接提交，不再要人翻
+开发者工具。覆盖清言 / DuMate / 商汤小浣熊（令牌就是浏览器的 cookie 或 localStorage）：
+
+- **cookie**：Chrome / Edge / Tabbit 的 cookie 库用 DPAPI 保护，插件复制一份解密读出
+  （`chatglm_token` / `BDUSS` / `xhx_token`）。
+- **localStorage**：cookie 库被浏览器独占锁住时（浏览器开着），改读 Local Storage 的
+  leveldb，捞站点存的 JWT。
+
+**限制**：浏览器**开着**时 cookie 库被独占锁住，插件读不到（实测 Tabbit 如此）——此时
+要么先关掉浏览器再点登录，要么登录态恰好存在 localStorage 里。读不到才退回手动粘贴。
+
 ## 凭据：两级回退
 
 始终按这个顺序尝试，前一级失败**静默降级**到下一级：

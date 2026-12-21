@@ -12,6 +12,13 @@
   `lib/adapters/teleagent-chat.mjs`；并已就此向平台提交书面说明与保证书。
   其余平台（Trae / WorkBuddy / MiniMax Code / DuMate / AutoClaw / 智谱清言 / 商汤小浣熊）不受影响。
 
+### 新增
+
+- **登录后自动读取浏览器登录态**：点「登录」打开页面后，插件自动去 Chrome / Edge /
+  Tabbit 的 cookie 库（DPAPI 解密）与 Local Storage leveldb 里找令牌（清言 / DuMate /
+  商汤小浣熊），读到直接提交，不再要人翻开发者工具。cookie 库被浏览器独占锁住时退回
+  localStorage；都读不到才退回手动粘贴。
+
 ### 修复
 
 - **AutoClaw「已登录但积分报用户未登录」**：客户端升级 / 双版本并存时，插件只读旧目录
